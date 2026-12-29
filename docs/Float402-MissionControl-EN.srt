@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:25,000
+What happens when your AI team is given access to company money? Today, teams either split funds into fragmented wallets or rely on off-chain prompt limits—catching runaway spend only on the monthly invoice.
+
+2
+00:00:25,000 --> 00:00:55,000
+Float402 Mission Control solves this on Stellar Soroban. First, the Owner curates an on-chain (worker, vendor) whitelist and funds MissionVault with 1.00 official Testnet USDC. Without withdrawal rights, the Manager delegates 0.40 USDC to Research and 0.30 USDC to Vision, leaving 0.30 USDC in reserve.
+
+3
+00:00:55,000 --> 00:01:25,000
+Two independent worker agents sign with their own Stellar Testnet keys—never touching corporate custody—sending 0.12 USDC and 0.10 USDC directly from MissionVault to their allowlisted vendors.
+
+4
+00:01:25,000 --> 00:02:05,000
+Now the critical test: bypassing the UI via Stellar CLI, Vision tries pulling 0.25 USDC with 0.20 remaining (rejected in simulation with Error #15) and paying the wrong vendor (Error #13). Manager tries delegating an unapproved cross-pair (Error #21 PairNotApproved in simulation), while close() and approve_pair() halt without the Owner signing key—all 5 reject before submission with zero leaked stroops and zero fake hashes.
+
+5
+00:02:05,000 --> 00:02:30,000
+Violations never halt compliant workers: Research completes another 0.08 USDC payment. Owner then closes the vault, sweeping 0.30 reserve plus 0.40 unused caps—0.70 USDC total—back to the corporate treasury.
+
+6
+00:02:30,000 --> 00:03:00,000
+Live Soroban RPC confirms all 11 Testnet transactions, 5 USDC SAC transfers (2.00 USDC total volume), and byte-for-byte WASM SHA-256 match, backed by 38 contract tests, verifier mutation tests, web UI checks, and an independent audit. Give AI teams scoped authority—not unrestricted keys.

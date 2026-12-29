@@ -1,0 +1,23 @@
+# Secrets & local keys (NEVER commit)
+.env
+.env.*
+!.env.example
+.stellar-keys/
+*.secret
+*.key
+*.pem
+
+# Dependencies & build artifacts
+node_modules/
+.next/
+out/
+dist/
+build/
+target/
+contracts/**/target/
+*.wasm
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log

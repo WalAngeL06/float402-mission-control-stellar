@@ -1,0 +1,53 @@
+{
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "explorerBase": "https://stellar.expert/explorer/testnet",
+  "asset": {
+    "symbol": "USDC",
+    "code": "USDC",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "contractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "decimals": 7,
+    "stroopsPerUnit": "10000000"
+  },
+  "fallbackAsset": {
+    "symbol": "XLM",
+    "contractId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "decimals": 7,
+    "stroopsPerUnit": "10000000"
+  },
+  "actors": {
+    "owner": {
+      "alias": "f402-owner",
+      "address": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "role": "Corporate Treasury Owner"
+    },
+    "manager": {
+      "alias": "f402-manager",
+      "address": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO",
+      "role": "Mission Manager (delegate-only, zero withdraw)"
+    },
+    "research": {
+      "alias": "f402-research",
+      "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "role": "Worker Agent: Research"
+    },
+    "vision": {
+      "alias": "f402-vision",
+      "address": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "role": "Worker Agent: Vision"
+    },
+    "vendor_research": {
+      "alias": "f402-vendor-research",
+      "address": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+      "role": "Approved Research API Vendor"
+    },
+    "vendor_vision": {
+      "alias": "f402-vendor-vision",
+      "address": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "role": "Approved Vision Inference Vendor"
+    }
+  }
+}

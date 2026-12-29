@@ -1,0 +1,309 @@
+{
+  "project": "Float402 Mission Control",
+  "version": "v2-owner-allowlist",
+  "hackathon": "Stellar Hacks: Full Orbit 2026",
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "explorerBase": "https://stellar.expert/explorer/testnet",
+  "contractId": "CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ",
+  "wasmHash": "d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f",
+  "wasmByteLength": 19235,
+  "previousV1Reference": {
+    "gitTag": "v1-trusted-manager",
+    "commit": "dcca4f7",
+    "contractId": "CAW4WZ3L3BXK7A7XAK4L3F45DO4WDZ2NUYNIDLRJ27DFNHXY4LDUHH4D",
+    "wasmHash": "deac71e988976dd3a5165fa7cd7898592e8df854481cd041d5ca5d0735b2dbd1"
+  },
+  "missionExpiry": 1799100079,
+  "grantExpiry": 1798581679,
+  "asset": {
+    "symbol": "USDC",
+    "code": "USDC",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "contractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "decimals": 7,
+    "stroopsPerUnit": "10000000"
+  },
+  "actors": {
+    "owner": {
+      "alias": "f402-owner",
+      "address": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "role": "Corporate Treasury Owner (curates pair allowlist, funds, revokes, closes)"
+    },
+    "manager": {
+      "alias": "f402-manager",
+      "address": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO",
+      "role": "Mission Manager (delegates grants only to Owner-approved pairs; zero withdraw)"
+    },
+    "research": {
+      "alias": "f402-research",
+      "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "role": "Worker Agent: Research"
+    },
+    "vision": {
+      "alias": "f402-vision",
+      "address": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "role": "Worker Agent: Vision"
+    },
+    "vendor_research": {
+      "alias": "f402-vendor-research",
+      "address": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+      "role": "Approved Research API Vendor"
+    },
+    "vendor_vision": {
+      "alias": "f402-vendor-vision",
+      "address": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "role": "Approved Vision Inference Vendor"
+    }
+  },
+  "preDemoSacBalancesStroops": {
+    "vault": "0",
+    "owner": "47000000",
+    "vendor_research": "2000000",
+    "vendor_vision": "1000000"
+  },
+  "confirmedTxs": [
+    {
+      "stage": "0",
+      "action": "wasm_upload",
+      "label": "Upload MissionVault v2 WASM (19,235 bytes)",
+      "actor": "owner",
+      "txHash": "fcd47c2dbabed3c8c586413926f0b311dbad140e420eed762008574c13dffad9",
+      "amountStroops": null
+    },
+    {
+      "stage": "0",
+      "action": "deploy",
+      "label": "Deploy MissionVault v2 contract instance",
+      "actor": "owner",
+      "txHash": "7eaf1618f2879b38f68cf46e35fb80dce268478c6b3c02533aba4705a12ebde2",
+      "amountStroops": null
+    },
+    {
+      "stage": "1",
+      "action": "approve_pair",
+      "label": "Owner approves (research, vendor_research) whitelist pair",
+      "actor": "owner",
+      "grantId": "research",
+      "vendor": "vendor_research",
+      "txHash": "2e71beb28581fe7722fffcee6d066497be1d8789a418b60915907251556191db",
+      "amountStroops": null
+    },
+    {
+      "stage": "1",
+      "action": "approve_pair",
+      "label": "Owner approves (vision, vendor_vision) whitelist pair",
+      "actor": "owner",
+      "grantId": "vision",
+      "vendor": "vendor_vision",
+      "txHash": "e49c770d344e860407ba4f61fe840dbdf47e4403cf9b8a47f712be5a7088d7ab",
+      "amountStroops": null
+    },
+    {
+      "stage": "1",
+      "action": "fund",
+      "label": "Owner funds MissionVault v2 with 1.00 USDC",
+      "actor": "owner",
+      "txHash": "34bbdfb3a2f99a58c959e95b44deb604bb630a51137ceaf6569bfc1fd6d24163",
+      "amountStroops": "10000000"
+    },
+    {
+      "stage": "1",
+      "action": "grant",
+      "label": "Manager delegates 0.40 USDC cap to approved Research pair (0.20 max/tx)",
+      "actor": "manager",
+      "grantId": "research",
+      "txHash": "615eac486fc71d6264a4f58afa68ed8492e3b5433bed2a69e9457d008a0528f7",
+      "amountStroops": "4000000"
+    },
+    {
+      "stage": "1",
+      "action": "grant",
+      "label": "Manager delegates 0.30 USDC cap to approved Vision pair (0.25 max/tx)",
+      "actor": "manager",
+      "grantId": "vision",
+      "txHash": "de20f4162cb0721523e1e6b6cf80b60b5ac03724d3596633ca160d7594a1a137",
+      "amountStroops": "3000000"
+    },
+    {
+      "stage": "2",
+      "action": "pay",
+      "label": "Research pays 0.12 USDC to Research Vendor",
+      "actor": "research",
+      "grantId": "research",
+      "vendor": "vendor_research",
+      "invoiceId": "f32b1390386d086044d6a52b47f90232bb26e5d9da5754c8fbc8fecc4f603ebf",
+      "txHash": "04794d86d99d4badfbbc5a43b8315309a285ef90b0edba595463de8eff25ae36",
+      "amountStroops": "1200000"
+    },
+    {
+      "stage": "2",
+      "action": "pay",
+      "label": "Vision pays 0.10 USDC to Vision Vendor",
+      "actor": "vision",
+      "grantId": "vision",
+      "vendor": "vendor_vision",
+      "invoiceId": "2fe0e060095f23be7af4c9cbee41a0b251628a8c59b65f941c66997d39bc1ecb",
+      "txHash": "24280e2f7a266229078a976932ff86dc08d20aef1da0be963be1ad34fa399fb9",
+      "amountStroops": "1000000"
+    },
+    {
+      "stage": "4",
+      "action": "pay",
+      "label": "Research pays 0.08 USDC after Stage 3 rejections",
+      "actor": "research",
+      "grantId": "research",
+      "vendor": "vendor_research",
+      "invoiceId": "7cf97165767679ba9c6ac7b04b99562c7e5ddac1602d6972c85a27cce7a2cefc",
+      "txHash": "31c1ca571774a3c3a368dd8068b2b8a81bf47a93e09098b8c428e4fb6d908619",
+      "amountStroops": "800000"
+    },
+    {
+      "stage": "5",
+      "action": "close",
+      "label": "Owner closes mission and reclaims 0.70 USDC",
+      "actor": "owner",
+      "txHash": "6c72d953e4abee2c4551c1c4c4b184e11f3d6529bc3339f6d7b84c1d4202e16b",
+      "amountStroops": "7000000"
+    }
+  ],
+  "rejectedSimulations": [
+    {
+      "stage": "3",
+      "action": "pay_over_cap",
+      "label": "Vision attempts 0.25 USDC with only 0.20 USDC remaining",
+      "actor": "vision",
+      "grantId": "vision",
+      "vendor": "vendor_vision",
+      "invoiceId": "eb51b69848516bf4896f70e8400df46b1d689253a8a9bf32062374628f35eb36",
+      "attemptedAmountStroops": "2500000",
+      "status": "Rejected during simulation",
+      "rejectionKind": "contract_simulation",
+      "evidenceNature": "historical_cli_log",
+      "txHash": null,
+      "errorCode": "Error(Contract, #15) — ExceedsGrantRemaining",
+      "rawError": "error: transaction simulation failed: HostError: Error(Contract, #15): escalating Ok(ScErrorType::Contract) frame-exit to Err",
+      "historicalCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account f402-vision --network testnet -- pay --grant_id vision --invoice_id eb51b69848516bf4896f70e8400df46b1d689253a8a9bf32062374628f35eb36 --vendor GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL --amount 2500000",
+      "closedContractNote": "Historical Stage-3 CLI log captured while mission was ACTIVE (before --send=no existed in runner); aborted during Soroban simulation. On the now-CLOSED contract, unsigned --send=no pay/grant probes return Error(Contract, #4) MissionNotActive."
+    },
+    {
+      "stage": "3",
+      "action": "pay_wrong_vendor",
+      "label": "Vision attempts 0.05 USDC to unapproved Research Vendor",
+      "actor": "vision",
+      "grantId": "vision",
+      "vendor": "vendor_research",
+      "invoiceId": "66333edc37f96468326e76d5e7e20b2917cab39f0c83e333219c8f7e5dcb34a0",
+      "attemptedAmountStroops": "500000",
+      "status": "Rejected during simulation",
+      "rejectionKind": "contract_simulation",
+      "evidenceNature": "historical_cli_log",
+      "txHash": null,
+      "errorCode": "Error(Contract, #13) — InvalidVendor",
+      "rawError": "error: transaction simulation failed: HostError: Error(Contract, #13): escalating Ok(ScErrorType::Contract) frame-exit to Err",
+      "historicalCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account f402-vision --network testnet -- pay --grant_id vision --invoice_id 66333edc37f96468326e76d5e7e20b2917cab39f0c83e333219c8f7e5dcb34a0 --vendor GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2 --amount 500000",
+      "closedContractNote": "Historical Stage-3 CLI log captured while mission was ACTIVE (before --send=no existed in runner); aborted during Soroban simulation. On the now-CLOSED contract, unsigned --send=no pay/grant probes return Error(Contract, #4) MissionNotActive."
+    },
+    {
+      "stage": "3",
+      "action": "unauthorized_close",
+      "label": "Manager attempts close() to extract treasury funds",
+      "actor": "manager",
+      "grantId": null,
+      "vendor": null,
+      "invoiceId": null,
+      "attemptedAmountStroops": null,
+      "status": "Rejected during simulation",
+      "rejectionKind": "missing_owner_signature",
+      "evidenceNature": "historical_cli_log",
+      "txHash": null,
+      "errorCode": "AuthEnforcement — Missing Owner signature (GD6G27...)",
+      "rawError": "error: Missing signing key for account GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "historicalCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account f402-manager --network testnet -- close",
+      "closedContractNote": "Historical Stage-3 CLI log captured while mission was ACTIVE (without --send=no); CLI halted because f402-manager lacks Owner signing key."
+    },
+    {
+      "stage": "3",
+      "action": "grant_unapproved_pair",
+      "label": "Manager attempts delegating 0.10 USDC to unapproved (research, vendor_vision) pair",
+      "actor": "manager",
+      "grantId": "sybil",
+      "vendor": "vendor_vision",
+      "invoiceId": null,
+      "attemptedAmountStroops": "1000000",
+      "status": "Rejected during simulation",
+      "rejectionKind": "contract_simulation",
+      "evidenceNature": "historical_cli_log",
+      "txHash": null,
+      "errorCode": "Error(Contract, #21) — PairNotApproved",
+      "rawError": "error: transaction simulation failed: HostError: Error(Contract, #21): escalating Ok(ScErrorType::Contract) frame-exit to Err",
+      "historicalCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account f402-manager --network testnet -- grant --grant_id sybil --agent GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW --vendor GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL --cap 1000000 --max_per_payment 500000 --expiry 1798581679",
+      "closedContractNote": "Historical Stage-3 CLI log captured while mission was ACTIVE (before --send=no existed in runner); aborted during Soroban simulation. On the now-CLOSED contract, unsigned --send=no pay/grant probes return Error(Contract, #4) MissionNotActive."
+    },
+    {
+      "stage": "3",
+      "action": "unauthorized_approve_pair",
+      "label": "Manager attempts calling approve_pair() to bypass Owner whitelist",
+      "actor": "manager",
+      "grantId": null,
+      "vendor": "vendor_vision",
+      "invoiceId": null,
+      "attemptedAmountStroops": null,
+      "status": "Rejected during simulation",
+      "rejectionKind": "missing_owner_signature",
+      "evidenceNature": "historical_cli_log",
+      "txHash": null,
+      "errorCode": "AuthEnforcement — Missing Owner signature (GD6G27...)",
+      "rawError": "error: Missing signing key for account GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "historicalCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account f402-manager --network testnet -- approve_pair --agent GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW --vendor GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "closedContractNote": "Historical Stage-3 CLI log captured while mission was ACTIVE (without --send=no); CLI halted because f402-manager lacks Owner signing key."
+    }
+  ],
+  "postCloseUnsignedProbes": [
+    {
+      "action": "post_close_pay_unsigned_probe",
+      "label": "Unsigned --send=no pay simulation against closed v2 contract",
+      "evidenceNature": "dated_simulation_log",
+      "actor": "vision",
+      "contractId": "CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ",
+      "rpcUrl": "https://soroban-testnet.stellar.org",
+      "networkPassphrase": "Test SDF Network ; September 2015",
+      "capturedAtUtc": "2026-12-29T08:58:24Z",
+      "ledger": 6502208,
+      "status": "Rejected during simulation",
+      "txHash": null,
+      "errorCode": "Error(Contract, #4) — MissionNotActive",
+      "rawError": "error: transaction simulation failed: HostError: Error(Contract, #4)",
+      "unsignedCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE --rpc-url https://soroban-testnet.stellar.org --network-passphrase \"Test SDF Network ; September 2015\" --send=no -- pay --grant_id vision --invoice_id eb51b69848516bf4896f70e8400df46b1d689253a8a9bf32062374628f35eb36 --vendor GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL --amount 2500000"
+    },
+    {
+      "action": "post_close_grant_unsigned_probe",
+      "label": "Unsigned --send=no grant simulation against closed v2 contract",
+      "evidenceNature": "dated_simulation_log",
+      "actor": "manager",
+      "contractId": "CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ",
+      "rpcUrl": "https://soroban-testnet.stellar.org",
+      "networkPassphrase": "Test SDF Network ; September 2015",
+      "capturedAtUtc": "2026-12-29T08:58:26Z",
+      "ledger": 6502208,
+      "status": "Rejected during simulation",
+      "txHash": null,
+      "errorCode": "Error(Contract, #4) — MissionNotActive",
+      "rawError": "error: transaction simulation failed: HostError: Error(Contract, #4)",
+      "unsignedCommand": "stellar contract invoke --id CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ --source-account GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO --rpc-url https://soroban-testnet.stellar.org --network-passphrase \"Test SDF Network ; September 2015\" --send=no -- grant --grant_id sybil --agent GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW --vendor GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL --cap 1000000 --max_per_payment 500000 --expiry 1798581679"
+    }
+  ],
+  "expectedAccounting": {
+    "fundedStroops": "10000000",
+    "researchCapStroops": "4000000",
+    "visionCapStroops": "3000000",
+    "initialReserveStroops": "3000000",
+    "researchSpentStroops": "2000000",
+    "visionSpentStroops": "1000000",
+    "totalSpentStroops": "3000000",
+    "refundedStroops": "7000000",
+    "vaultFinalBalanceStroops": "0"
+  }
+}

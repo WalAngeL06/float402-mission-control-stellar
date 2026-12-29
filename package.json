@@ -1,0 +1,17 @@
+{
+  "name": "float402-mission-control-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Verification and orchestration utilities for Float402 Mission Control on Stellar Testnet.",
+  "scripts": {
+    "verify:testnet": "node scripts/verify-testnet.mjs",
+    "test:verifier": "node --test scripts/verify-testnet.test.mjs",
+    "security:scan": "node scripts/security-scan.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "overrides": {
+    "axios": "1.23.0"
+  }
+}
