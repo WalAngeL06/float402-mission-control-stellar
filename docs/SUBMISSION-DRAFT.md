@@ -10,8 +10,8 @@
 - **Live Contract (Stellar Testnet v2):** `CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`
 - **Verified WASM SHA-256:** `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes)
 - **Token Used:** Official Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, 7 decimals)
-- **Public Source Repository:** *(Provide clean squashed/orphan public GitHub URL once Owner approves push — do not push raw dirty pre-squash refs)*
-- **Live Read-Only Dashboard:** *(Localhost or Vercel URL once Owner approves public deploy)*
+- **Public Source Repository:** `https://github.com/WalAngeL06/float402-mission-control-stellar`
+- **Live Read-Only Dashboard:** `https://float402-mission-control-stellar.vercel.app`
 
 ### Long Description (Paste into DoraHacks BUIDL)
 
@@ -57,8 +57,8 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 | :--- | :--- | :--- |
 | **1. 3-Minute Demo Video** | Ready to record (`0/1` recorded) | Record live screen walkthrough following Section 2 & [`docs/DEMO-SCENARIO.md`](DEMO-SCENARIO.md) |
 | **2. English Subtitle File** | Ready | [`docs/Float402-MissionControl-EN.srt`](Float402-MissionControl-EN.srt) |
-| **3. Public GitHub Repository** | Staged clean orphan release (`Owner Approval Gate #1` required) | Publish ONLY the 51-file clean single-commit orphan repo — never push raw dev history |
-| **4. Vercel Read-Only Dashboard** | Cold build verified (`Owner Approval Gate #2` required) | Read-only Next.js 15 app (`GET /api/mission/live`, zero signers/keys/env secrets needed) |
+| **3. Public GitHub Repository** | Live / Verified | [`https://github.com/WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) (`main`, clean single-history public release) |
+| **4. Vercel Read-Only Dashboard** | Live / Verified | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) (read-only Next.js 15 app, zero secrets/env vars, unauthenticated HTTP `200`) |
 | **5. Independent Verifier Command** | Verified (`19/19` fail-closed tests PASS) | `npm ci && npm run verify:testnet && npm run test:verifier` |
 | **6. Active Testnet Contract (v2)** | Verified on live Soroban RPC | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
 | **7. Compiled & Live WASM SHA-256** | Bit-identical (`19,235` bytes) | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` |

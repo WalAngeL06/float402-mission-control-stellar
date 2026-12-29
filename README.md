@@ -6,12 +6,14 @@
 
 | Quick Proof & Live Links | Details |
 | :--- | :--- |
+| **Public GitHub Repository** | [`WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) |
+| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) |
 | **Live Contract (Stellar Testnet v2)** | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
 | **Verified On-Chain WASM SHA-256** | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes) |
 | **Official Asset** | Official Testnet USDC SAC [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) (7 decimals, Testnet-only / **Mainnet NO-GO**) |
 | **Verify Live On-Chain Proof** | `npm ci && npm run verify:testnet && npm run test:verifier` |
 | **Run Read-Only Mission Control UI** | `cd web && npm ci && npm run build && npm run start` → `http://localhost:3000` |
-| **Demo Walkthrough & Recording** | [`docs/DEMO-SCENARIO.md`](docs/DEMO-SCENARIO.md) · [`docs/TESTNET-EVIDENCE.md`](docs/TESTNET-EVIDENCE.md) · 3-min subtitle script [`docs/Float402-MissionControl-EN.srt`](docs/Float402-MissionControl-EN.srt) *(local UI/CLI demo; public Vercel URL pending Owner deploy approval)* |
+| **Demo Walkthrough & Recording** | [`docs/DEMO-SCENARIO.md`](docs/DEMO-SCENARIO.md) · [`docs/TESTNET-EVIDENCE.md`](docs/TESTNET-EVIDENCE.md) · 3-min subtitle script [`docs/Float402-MissionControl-EN.srt`](docs/Float402-MissionControl-EN.srt) *(live dashboard: [float402-mission-control-stellar.vercel.app](https://float402-mission-control-stellar.vercel.app))* |
 
 **What happens when your AI team is given access to company money?** Today, companies either split cash into fragmented standalone wallets or hand over shared keys and rely on prompt instructions. **Float402 Mission Control** locks corporate funds inside a single Soroban `MissionVault` contract with strict 3-tier role separation: **Owner** curates an on-chain `(worker, vendor)` allowlist and retains sole `revoke()`/`close()` custody; **Mission Manager** allocates budgets only to approved pairs with **zero withdraw authority**; **Worker Agents** sign directly with isolated Testnet keys and cannot exceed caps, pay wrong vendors, or replay invoices.
 
