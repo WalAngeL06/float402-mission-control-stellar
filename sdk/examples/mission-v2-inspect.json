@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "1.0",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "contractId": "CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ",
+  "assetContractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "actors": {
+    "owner": {
+      "alias": "f402-owner",
+      "address": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I"
+    },
+    "manager": {
+      "alias": "f402-manager",
+      "address": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO"
+    },
+    "workers": [
+      {
+        "alias": "f402-research",
+        "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+        "grantId": "research",
+        "vendorAlias": "f402-vendor-research",
+        "vendorAddress": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+        "capStroops": "4000000",
+        "maxPerPaymentStroops": "2000000",
+        "expiry": "1798581679"
+      },
+      {
+        "alias": "f402-vision",
+        "address": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+        "grantId": "vision",
+        "vendorAlias": "f402-vendor-vision",
+        "vendorAddress": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+        "capStroops": "3000000",
+        "maxPerPaymentStroops": "2500000",
+        "expiry": "1798581679"
+      },
+      {
+        "alias": "f402-research",
+        "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+        "grantId": "sybil",
+        "vendorAlias": "f402-vendor-vision",
+        "vendorAddress": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+        "capStroops": "1000000",
+        "maxPerPaymentStroops": "500000",
+        "expiry": "1798581679"
+      }
+    ]
+  },
+  "budgetStroops": "11000000",
+  "missionExpiry": "1799100079",
+  "expectedStateAnchor": {
+    "status": 2,
+    "ledger": 6494335,
+    "fundedStroops": "10000000",
+    "spentStroops": "3000000",
+    "unlockedStroops": "0",
+    "activeAllocatedStroops": "0",
+    "refundedStroops": "7000000"
+  },
+  "operations": [
+    {
+      "opId": "inspect_closed_approve_pair",
+      "action": "approve_pair",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "agent": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL"
+    },
+    {
+      "opId": "inspect_closed_fund",
+      "action": "fund",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "amountStroops": "1000000"
+    },
+    {
+      "opId": "inspect_closed_close",
+      "action": "close",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I"
+    },
+    {
+      "opId": "inspect_closed_grant",
+      "action": "grant",
+      "actorAlias": "f402-manager",
+      "sourceAccount": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO",
+      "grantId": "sybil",
+      "agent": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "capStroops": "1000000",
+      "maxPerPaymentStroops": "500000",
+      "expiry": "1798581679"
+    },
+    {
+      "opId": "inspect_closed_revoke",
+      "action": "revoke",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "grantId": "research"
+    },
+    {
+      "opId": "inspect_closed_pay_missing_grant",
+      "action": "pay",
+      "actorAlias": "f402-research",
+      "sourceAccount": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "grantId": "missing_grant",
+      "invoiceId": "05b985690faf147c95d920ee682515b833d006218f7d7cfaaee91bc3c992bf83",
+      "vendor": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+      "amountStroops": "500000"
+    },
+    {
+      "opId": "inspect_closed_pay_existing_grant",
+      "action": "pay",
+      "actorAlias": "f402-vision",
+      "sourceAccount": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "grantId": "vision",
+      "invoiceId": "eb51b69848516bf4896f70e8400df46b1d689253a8a9bf32062374628f35eb36",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "amountStroops": "500000"
+    }
+  ]
+}

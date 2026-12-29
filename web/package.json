@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
-    "test": "node --experimental-strip-types --test --test-isolation=none src/lib/stellar/format.test.ts src/lib/stellar/evidence.test.ts src/app/api/mission/live/route.test.ts",
+    "test": "node --experimental-strip-types --test --test-isolation=none src/lib/stellar/format.test.ts src/lib/stellar/evidence.test.ts src/app/api/mission/live/route.test.ts src/lib/sandbox/policy-engine.test.ts",
     "check:no-mock": "node scripts/check-no-mock.mjs"
   },
   "dependencies": {

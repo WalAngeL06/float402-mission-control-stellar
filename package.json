@@ -6,7 +6,9 @@
   "scripts": {
     "verify:testnet": "node scripts/verify-testnet.mjs",
     "test:verifier": "node --test scripts/verify-testnet.test.mjs",
-    "security:scan": "node scripts/security-scan.mjs"
+    "security:scan": "node scripts/security-scan.mjs",
+    "sdk:plan": "node sdk/cli.mjs",
+    "test:sdk": "node --test sdk/sdk.test.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

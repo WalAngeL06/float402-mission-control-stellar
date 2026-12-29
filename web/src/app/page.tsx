@@ -1,30 +1,27 @@
-import MissionControl from "@/components/mission-control";
-import { buildStageSnapshots, getStaticEvidence } from "@/lib/stellar/evidence";
+import LandingHome from "@/components/landing-home";
+import { getStaticEvidence } from "@/lib/stellar/evidence";
 
 export default function HomePage() {
   const ev = getStaticEvidence();
-  const stages = buildStageSnapshots(ev);
+  const contractSimRejectionCount = ev.rejectedSimulations.filter(
+    (r) => r.rejectionKind === "contract_simulation",
+  ).length;
+  const localCliSignerFailureCount = ev.rejectedSimulations.length - contractSimRejectionCount;
 
   return (
-    <main>
-      <MissionControl
-        project={ev.project}
-        hackathon={ev.hackathon}
-        contractId={ev.contractId}
-        wasmHash={ev.wasmHash}
-        previousV1ContractId={ev.previousV1Reference.contractId}
-        explorerBase={ev.explorerBase}
-        assetSymbol={ev.asset.symbol}
-        assetContractId={ev.asset.contractId}
-        actors={ev.actors}
-        stages={stages}
-        confirmedTxs={ev.confirmedTxs}
-        rejectedSimulations={ev.rejectedSimulations}
-        postCloseUnsignedProbes={ev.postCloseUnsignedProbes}
-        historicalTransferDeltasStroops={ev.historicalTransferDeltasStroops}
-        historicalTransferTotalStroops={ev.historicalTransferTotalStroops}
-        initialLive={ev.initialSnapshot}
-      />
-    </main>
+    <LandingHome
+      contractId={ev.contractId}
+      wasmHash={ev.wasmHash}
+      wasmByteLength={ev.wasmByteLength}
+      explorerBase={ev.explorerBase}
+      assetSymbol={ev.asset.symbol}
+      assetContractId={ev.asset.contractId}
+      expectedAccounting={ev.expectedAccounting}
+      confirmedTxs={ev.confirmedTxs}
+      contractSimRejectionCount={contractSimRejectionCount}
+      localCliSignerFailureCount={localCliSignerFailureCount}
+      researchAgentLabel="Research Agent"
+      researchVendorName={ev.actors.vendor_research.alias}
+    />
   );
 }

@@ -81,6 +81,81 @@ MissionVault v2 Contract (CCDEJY...TOBQ)
 
 ---
 
+## Mission SDK Planner & Interactive Sandbox (`/sandbox`)
+
+Design, preflight, inspect live read-only Soroban state, and build **unsigned** Stellar Testnet transaction envelopes locally or in the interactive browser sandbox — without private keys (`S...`), signers, or `sendTransaction`.
+
+### 1. Quickstart Commands
+
+- **Interactive Browser Policy Sandbox (`/sandbox`):**
+  ```bash
+  npm --prefix web run dev
+  # Open http://localhost:3000/sandbox
+  ```
+- **Live Read-Only On-Chain Inspect + Unsigned Probe Simulation (`mission-v2-inspect.json`):**
+  ```bash
+  node sdk/cli.mjs --manifest sdk/examples/mission-v2-inspect.json --json
+  ```
+- **Offline Next-Mission Preflight Plan (`npm run --silent` for clean JSON piping):**
+  ```bash
+  npm run --silent sdk:plan -- --manifest sdk/examples/mission-next-plan.json --offline --json
+  ```
+
+### 2. Minimal Valid Manifest Example (`7`-Decimal Integer Stroops)
+
+```json
+{
+  "schemaVersion": "1.0",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "contractId": "CC6FPUHVEMPG5SF5A6WVHNW5R3GQKEOLNZHVFYJEKJWRK2DSB5KTPLKR",
+  "assetContractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "actors": {
+    "owner": { "alias": "f402-owner", "address": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I" },
+    "manager": { "alias": "f402-manager", "address": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO" },
+    "workers": [
+      {
+        "alias": "f402-research",
+        "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+        "grantId": "research_v2",
+        "vendorAlias": "f402-vendor-research",
+        "vendorAddress": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+        "capStroops": "12000000",
+        "maxPerPaymentStroops": "4000000",
+        "expiry": "1801000000"
+      }
+    ]
+  },
+  "budgetStroops": "25000000",
+  "missionExpiry": "1804000000",
+  "operations": [
+    {
+      "opId": "op_001",
+      "action": "approve_pair",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "agent": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "vendor": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2"
+    }
+  ]
+}
+```
+
+### 3. CLI Exit-Code Contract
+
+| Exit Code | Meaning |
+| :---: | :--- |
+| **`0`** | CLI completed and inspected/planned cleanly (`--help`, valid offline preflight, non-strict `--offline` malformed JSON report, or online inspection where `onChainState.ok === true`, `timeVerified === true`, and anchor/timestamp checks pass — including closed-contract probe runs like `mission-v2-inspect.json` whose simulated operations return expected `#3`/`#4`/`#9` contract errors). Inspect `plan.ok`, `plan.onChainState.ok`, `plan.localPreflight.ok`, and `plan.rpcSimulations.summary` in JSON output. |
+| **`1`** | CLI argument / file / JSON parse error; online failure (`!onChainState.ok` including `rpc_transport`, `LOCAL_WRONG_NETWORK`, or `on_chain_verification_failed`) or missing ledger `closeTime` (`timeVerified === false`); `LOCAL_STALE_STATE`, `LOCAL_INVALID_TIMESTAMP`, `LOCAL_WRONG_NETWORK`, or `LOCAL_ARITHMETIC_OVERFLOW`; or manifest validation errors with `--strict-manifest`. |
+
+### 4. Raw vs. Prepared XDR & Independent RPC Probe Boundaries
+
+- **`actors.workers[]` Limit Scope (`grant()` Creation Only):** Declared `capStroops`, `maxPerPaymentStroops`, and `expiry` values in `actors.workers[]` constrain **new `grant()` operations** created by the manifest; they do **not** lower or override limits already recorded on-chain for an existing grant (reducing or halting an existing on-chain grant requires an Owner `revoke(grant_id)` or `revoke_pair(agent, vendor)` transaction).
+- **`rawUnsignedXdr` vs. `preparedUnsignedXdr`:** `rawUnsignedXdr` is an un-simulated envelope and never implies readiness. `preparedUnsignedXdr` is non-null (`signableReady: true`) ONLY when RPC simulation succeeds with genuine `SorobanTransactionData`, a non-empty footprint, positive `minResourceFee`, non-empty `requiredAuthAddresses`, a funded `G...` source sequence, verified `closeTime` (online), and no `restorePreamble`. Public `simulatePlannedOperation()` calls independently verify BOTH RPC network passphrase (`getNetwork()`, fail-closed if missing/mismatched/failing) and ledger `closeTime` directly via RPC, ignoring caller-asserted verification flags. A public single-probe assembled `preparedUnsignedXdr` (`readinessScope: "assembled_with_verified_ledger_time"`) is **NOT** proof of verified on-chain contract state or cryptographic authorization.
+- **Simulation is Not Authorization Proof:** Unsigned Soroban RPC simulation evaluates contract logic and footprints only; cryptographic authority is enforced only when signed by real `G...` keys and settled on Stellar Testnet.
+- **Independent Single-Tx Probes (`batchExecutable: false`):** Multi-operation RPC simulations in `rpcSimulations.operations` are independent single-transaction probes evaluated against one fetched chain snapshot (`executionMode: "independent_single_tx_probes"`). Operations sharing the same `sourceAccount` reuse a single account sequence (`sharesSourceAccountSequenceWith`) and **cannot** be submitted as a batch — callers must replan after each confirmed transaction (`replanRequiredAfterEachSubmission: true`).
+
+---
+
 ## Independent Verification & Security Checks
 
 1. **Cryptographic On-Chain RPC & XDR Verification (Fail-Closed Mutation Suite):**

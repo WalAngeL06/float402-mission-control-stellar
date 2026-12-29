@@ -1,0 +1,122 @@
+{
+  "schemaVersion": "1.0",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "contractId": "CC6FPUHVEMPG5SF5A6WVHNW5R3GQKEOLNZHVFYJEKJWRK2DSB5KTPLKR",
+  "assetContractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "actors": {
+    "owner": {
+      "alias": "f402-owner",
+      "address": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I"
+    },
+    "manager": {
+      "alias": "f402-manager",
+      "address": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO"
+    },
+    "workers": [
+      {
+        "alias": "f402-research",
+        "address": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+        "grantId": "research_v2",
+        "vendorAlias": "f402-vendor-research",
+        "vendorAddress": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+        "capStroops": "12000000",
+        "maxPerPaymentStroops": "4000000",
+        "expiry": "1801000000"
+      },
+      {
+        "alias": "f402-vision",
+        "address": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+        "grantId": "vision_v2",
+        "vendorAlias": "f402-vendor-vision",
+        "vendorAddress": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+        "capStroops": "8000000",
+        "maxPerPaymentStroops": "4000000",
+        "expiry": "1801000000"
+      }
+    ]
+  },
+  "budgetStroops": "25000000",
+  "missionExpiry": "1804000000",
+  "operations": [
+    {
+      "opId": "next_approve_research",
+      "action": "approve_pair",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "agent": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "vendor": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2"
+    },
+    {
+      "opId": "next_approve_vision",
+      "action": "approve_pair",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "agent": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL"
+    },
+    {
+      "opId": "next_fund",
+      "action": "fund",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "amount": "2.50"
+    },
+    {
+      "opId": "next_grant_research",
+      "action": "grant",
+      "actorAlias": "f402-manager",
+      "sourceAccount": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO",
+      "grantId": "research_v2",
+      "agent": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "vendor": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+      "capStroops": "12000000",
+      "maxPerPaymentStroops": "4000000",
+      "expiry": "1801000000"
+    },
+    {
+      "opId": "next_grant_vision",
+      "action": "grant",
+      "actorAlias": "f402-manager",
+      "sourceAccount": "GDBRVEOL4L3ORKNEBJMUKQE3ZCLG4QVLF672UQX3U26PYESMXSMWVPGO",
+      "grantId": "vision_v2",
+      "agent": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "capStroops": "8000000",
+      "maxPerPaymentStroops": "4000000",
+      "expiry": "1801000000"
+    },
+    {
+      "opId": "next_pay_r1",
+      "action": "pay",
+      "actorAlias": "f402-research",
+      "sourceAccount": "GBPEYTGBSZRZ5I5KZQZDR3DTU3TOLVOROU6R72L6PI664LMI7R4RTFGW",
+      "grantId": "research_v2",
+      "invoiceId": "3be76239291d1da8500e354c75e614dfd3f4160ee7a09c164aa0351e17ac3e9d",
+      "vendor": "GBA4UHJLTVVMXQZCRXFPBVIW4VXCQ6VFNESNZQCUKIQNS6UG4DHIBXE2",
+      "amount": "0.35"
+    },
+    {
+      "opId": "next_pay_v1",
+      "action": "pay",
+      "actorAlias": "f402-vision",
+      "sourceAccount": "GCONQXSRTF2IJ5SUIKDVJQWHSKPLRX7FOXUKA25OLYCOPNKKUKGBVSXE",
+      "grantId": "vision_v2",
+      "invoiceId": "8587d95ce85edb70cc32e67a6c527e67e155b2d9dc57b317529eab25a5516603",
+      "vendor": "GBNEQUZRWHNZP6JHFHDJC6PXJRGMHH3Y4RDVVHNCRJGZQEEQ4GL4YJCL",
+      "amount": "0.40"
+    },
+    {
+      "opId": "next_revoke_vision",
+      "action": "revoke",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I",
+      "grantId": "vision_v2"
+    },
+    {
+      "opId": "next_close",
+      "action": "close",
+      "actorAlias": "f402-owner",
+      "sourceAccount": "GD6G27ZPTX2PHLSZ5KY7GKYZFNONGQMSRDT5QEDJGN43BCYDNKMHLO5I"
+    }
+  ]
+}

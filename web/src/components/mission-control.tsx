@@ -26,6 +26,7 @@ import {
   type StageNumber,
   type StageTimelineSnapshot,
 } from "@/lib/stellar/evidence";
+import { AppTopbar } from "@/components/brand";
 import s from "@/app/mission.module.css";
 
 type MissionControlProps = {
@@ -49,18 +50,6 @@ type MissionControlProps = {
   historicalTransferTotalStroops: string;
   initialLive: LiveMissionPayload;
 };
-
-function MissionControlMark() {
-  return (
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-      <rect width="32" height="32" rx="8" fill="#0E1525" />
-      <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.25" stroke="#232D42" strokeWidth="1.5" />
-      <circle cx="16" cy="16" r="8.75" stroke="#38BDF8" strokeWidth="2" strokeOpacity="0.9" />
-      <path d="M16 5.25 A10.75 10.75 0 0 1 26.75 16" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" />
-      <rect x="13" y="13" width="6" height="6" rx="1.8" fill="#34D399" />
-    </svg>
-  );
-}
 
 function signedDeltaLabel(stroopsStr: string, symbol: string): string {
   const val = BigInt(stroopsStr);
@@ -101,20 +90,23 @@ function WorkerCard({
 
   return (
     <div className={`${s.workerCard} ${isBlocked ? s.workerCardBlocked : ""}`}>
-      <div className={s.nodeTop}>
-        <div>
-          <div className={s.nodeRole}>
-            {grant.grantId === "research" ? "Worker: Research Agent" : "Worker: Vision Agent"}
-          </div>
-          <div className={`${s.nodeAddr} ${s.mono}`}>
-            <a
-              href={`${explorerBase}/account/${agentAddress}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {shortAddress(agentAddress)}
-            </a>{" "}
-            · {grant.agentAlias}
+      <div className={`${s.virtualStrip} ${isBlocked ? s.virtualStripBlocked : ""}`}>
+        <div className={s.virtualChipRow}>
+          <span className={s.virtualChip} aria-hidden="true" />
+          <div>
+            <div className={s.virtualTitle}>
+              {grant.grantId === "research" ? "Research Agent" : "Vision Agent"}
+            </div>
+            <div className={`${s.virtualAddr} ${s.mono}`}>
+              <a
+                href={`${explorerBase}/account/${agentAddress}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {shortAddress(agentAddress)}
+              </a>{" "}
+              · {grant.agentAlias}
+            </div>
           </div>
         </div>
         <span
@@ -313,41 +305,37 @@ export default function MissionControl({
       : `${s.netDot} ${s.netDotWarn}`;
 
   return (
-    <div className={s.shell}>
-      <header className={s.topbar}>
-        <div className={s.brandGroup}>
-          <MissionControlMark />
-          <div className={s.brandTitle}>
-            <span className={s.brandName}>FLOAT402</span>
-            <span className={s.missionBadge}>Mission Control v2</span>
-          </div>
-        </div>
+    <>
+      <AppTopbar
+        active="panel"
+        rightSlot={
+          <>
+            <span className={s.netPill}>
+              <span className={dotClass} />
+              STELLAR TESTNET · Protocol {live.protocolVersion || "?"} · Ledger{" "}
+              <strong className={s.mono}>{ledgerDisplay}</strong>
+            </span>
+            <a
+              className={`${s.contractChip} ${s.mono}`}
+              href={`${explorerBase}/contract/${contractId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Vault v2 {shortAddress(contractId)} ↗
+            </a>
+            <a
+              className={`${s.netPill} ${s.mono}`}
+              href={`${explorerBase}/contract/${assetContractId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {assetSymbol} SAC · 7 dec
+            </a>
+          </>
+        }
+      />
 
-        <div className={s.topMeta}>
-          <span className={s.netPill}>
-            <span className={dotClass} />
-            STELLAR TESTNET · Protocol {live.protocolVersion || "?"} · Ledger{" "}
-            <strong className={s.mono}>{ledgerDisplay}</strong>
-          </span>
-          <a
-            className={`${s.contractChip} ${s.mono}`}
-            href={`${explorerBase}/contract/${contractId}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Vault v2 {shortAddress(contractId)} ↗
-          </a>
-          <a
-            className={`${s.netPill} ${s.mono}`}
-            href={`${explorerBase}/contract/${assetContractId}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            {assetSymbol} SAC · 7 dec
-          </a>
-        </div>
-      </header>
-
+      <main className={s.shell}>
       <section className={s.hero}>
         <div className={s.heroCopy}>
           <p className={s.eyebrow}>
@@ -602,7 +590,7 @@ export default function MissionControl({
       </section>
 
       {/* SECTION 2: RECORDED TESTNET RUN (5-STAGE WALKTHROUGH) */}
-      <section className={s.treeSection} aria-label="Recorded Testnet Run">
+      <section id="tree" className={s.treeSection} aria-label="Recorded Testnet Run">
         <div className={s.bandHeader}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
             <h2 className={s.bandTitle}>2. Recorded Testnet Run (5-Stage Walkthrough)</h2>
@@ -790,7 +778,7 @@ export default function MissionControl({
 
       {/* Split Evidence Tables */}
       <section className={s.evidenceGrid}>
-        <div className={s.panelCard}>
+        <div id="ledger" className={s.panelCard}>
           <div className={s.panelHead}>
             <h2>Recorded Testnet Transactions ({confirmedTxs.length})</h2>
             <span className={`${s.roleTag} ${s.roleTagTeal}`}>
@@ -841,7 +829,7 @@ export default function MissionControl({
           </div>
         </div>
 
-        <div className={s.panelCard}>
+        <div id="denials" className={s.panelCard}>
           <div className={s.panelHead}>
             <h2>Stage 3 Simulation &amp; Auth Rejections ({rejectedSimulations.length})</h2>
             <span className={`${s.roleTag} ${s.roleTagCrimson}`}>
@@ -856,10 +844,12 @@ export default function MissionControl({
                   <span className={s.rejStatus} style={{ marginTop: 0 }}>
                     {rej.rejectionKind === "contract_simulation"
                       ? "Contract Simulation Rejection"
-                      : "Authorization Rejection — Missing Owner Signature"}
+                      : "Local CLI Signer Failure — Missing Owner Key"}
                   </span>
                   <span className={`${s.roleTag} ${s.roleTagMuted}`}>
-                    {rej.status}
+                    {rej.rejectionKind === "contract_simulation"
+                      ? "Rejected during simulation"
+                      : "Aborted locally before submission (not a contract simulation)"}
                   </span>
                 </div>
                 <div style={{ marginTop: "7px", fontSize: "12px", color: "var(--text-dim)" }}>
@@ -968,6 +958,8 @@ export default function MissionControl({
         </div>
       </section>
 
+      </main>
+
       <footer className={s.footer}>
         <div>
           <strong>Strictly Read-Only Dashboard:</strong> Zero private keys, zero owner signers,
@@ -979,6 +971,6 @@ export default function MissionControl({
           v1-trusted-manager · MIT License
         </div>
       </footer>
-    </div>
+    </>
   );
 }
