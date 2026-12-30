@@ -278,6 +278,12 @@ export default function LandingHome({
           >
             GitHub ↗
           </a>
+          <Link className={s.navLink} href="/checkout">
+            Checkout Demo
+          </Link>
+          <Link className={s.navLink} href="/rescue">
+            Mission Rescue
+          </Link>
           <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/sandbox">
             Policy Sandbox
           </Link>
@@ -305,8 +311,14 @@ export default function LandingHome({
                 <Link className={`${s.btn} ${s.btnInk}`} href="/panel">
                   Open Mission Control
                 </Link>
+                <Link className={`${s.btn} ${s.btnLine}`} href="/checkout">
+                  Agent Checkout Demo
+                </Link>
                 <Link className={`${s.btn} ${s.btnLine}`} href="/sandbox">
                   Try Policy Sandbox
+                </Link>
+                <Link className={`${s.btn} ${s.btnLine}`} href="/rescue">
+                  Mission Rescue Demo
                 </Link>
                 <a className={`${s.btn} ${s.btnLine}`} href="#dev">
                   Verify CLI Proof
@@ -547,7 +559,15 @@ export default function LandingHome({
                 <Link className={s.rcFootLink} href="/sandbox">
                   Policy Sandbox
                 </Link>{" "}
-                for local simulations.
+                /{" "}
+                <Link className={s.rcFootLink} href="/sandbox#policy-compare">
+                  Policy Compare
+                </Link>{" "}
+                or run the local{" "}
+                <Link className={s.rcFootLink} href="/checkout">
+                  Agent Checkout Demo
+                </Link>
+                .
               </span>
             </p>
           </section>
@@ -977,6 +997,18 @@ export default function LandingHome({
                 </p>
               </div>
               <p className={s.links}>
+                <Link className={s.tlink} href="/rescue">
+                  Mission Rescue (Local Vendor Failover Sim · 0.32/0.68) →
+                </Link>
+                <Link className={s.tlink} href="/checkout">
+                  Agent Checkout Demo (402 + SVG) →
+                </Link>
+                <Link className={s.tlink} href="/panel#cfo-receipt">
+                  Inspect CFO Mission Receipt →
+                </Link>
+                <Link className={s.tlink} href="/sandbox#policy-compare">
+                  Compare Policies A vs B →
+                </Link>
                 <Link className={s.tlink} href="/sandbox">
                   Launch Policy Sandbox →
                 </Link>
@@ -1013,17 +1045,12 @@ export default function LandingHome({
                 <Link className={`${s.btn} ${s.btnLime}`} href="/panel">
                   Open Mission Control
                 </Link>
-                <Link className={`${s.btn} ${s.btnOnInk}`} href="/sandbox">
-                  Open Policy Sandbox
+                <Link className={`${s.btn} ${s.btnOnInk}`} href="/checkout">
+                  Agent Checkout Demo
                 </Link>
-                <a
-                  className={`${s.btn} ${s.btnOnInk}`}
-                  href={BRAND.repoUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  GitHub
-                </a>
+                <Link className={`${s.btn} ${s.btnOnInk}`} href="/sandbox#policy-compare">
+                  Policy Compare
+                </Link>
               </div>
             </div>
           </section>
@@ -1037,8 +1064,14 @@ export default function LandingHome({
           7-decimal USDC SAC transfers.
         </p>
         <nav aria-label="Footer navigation">
-          <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/panel">
-            Mission Control
+          <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/rescue">
+            Mission Rescue
+          </Link>
+          <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/panel#cfo-receipt">
+            CFO Receipt
+          </Link>
+          <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/checkout">
+            Checkout Demo
           </Link>
           <Link className={`${s.btn} ${s.btnLine} ${s.btnSm}`} href="/sandbox">
             Policy Sandbox

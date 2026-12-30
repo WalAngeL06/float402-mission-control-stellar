@@ -1,5 +1,15 @@
 # DoraHacks BUIDL Submission Draft — Float402 Mission Control v2
 
+## Wallet-free walkthrough · local preview
+
+Run the two terminals in the README quickstart. These links use the local build.
+
+1. [Checkout](http://localhost:3000/checkout) — request a chart, authorize once, retry the same invoice and inspect the SVG. The local ledger simulates settlement with zero real transfers. Hosted checkout is a preview only.
+2. [CFO receipt](http://localhost:3000/panel#cfo-receipt) — verify the separate historic Testnet mission, 1.00 USDC funded, 0.30 spent and 0.70 returned. Download JSON or print the receipt.
+3. [Policy comparison](http://localhost:3000/sandbox#policy-compare) — compare the same workflow under two policies. This simulation cannot move funds or alter the receipt.
+4. [Mission Rescue & Risk Radar](http://localhost:3000/rescue) — separate local `9`-stage **vendor/delivery-path failover** simulation (`1.00 = 0.32 + 0.68` across `3` settled / `4` attempted payments; same `f402-research` signer -> backup `f402-vendor-vision`, does not cover offline worker loss; Stage 8 shows `0.68` projected reclaimable while Stage 9 closes `0.68`; offline Phase 1/2 planning templates only — standalone Phase 2 exits `ok: false` until Stage 6 keystone state). Public GitHub `main` serves this R9.1 clean snapshot, while Vercel currently still serves the earlier R6 snapshot until separate Owner Vercel deployment approval; the live Testnet `0.30/0.70` CFO proof remains untouched.
+
+
 *(Ready for Owner review prior to submitting on DoraHacks. Do not submit without explicit repository owner approval. Testnet-only release — explicit **Mainnet NO-GO**.)*
 
 ## 1. DoraHacks Form Fields
@@ -7,7 +17,7 @@
 - **Project Name:** `Float402 Mission Control`
 - **Tagline (Short Pitch):** `Scoped spending authority and programmable corporate treasury for autonomous AI teams, enforced on Stellar Soroban.`
 - **Track / Category:** AI Agents / Payments & Programmable Treasury (Open Track — Stellar Hacks: Full Orbit 2026)
-- **Live Contract (Stellar Testnet v2):** `CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`
+- **Closed Historical Contract (Stellar Testnet v2):** `CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ` *(permanently `CLOSED` at Ledger `6494335`; read-only verifiable)*
 - **Verified WASM SHA-256:** `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes)
 - **Token Used:** Official Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, 7 decimals)
 - **Public Source Repository:** `https://github.com/WalAngeL06/float402-mission-control-stellar`
@@ -30,7 +40,11 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 - Research paid `0.12 USDC` and Vision paid `0.10 USDC` directly from the vault to real Testnet vendor accounts.
 - Five direct historical Stage-3 CLI policy-bypass probes failed prior to submission with zero funds moved and zero tx hashes: three **Contract Simulation Rejections** — Vision `0.25 USDC` over-cap (`Error(Contract, #15)`), Vision wrong-vendor (`Error(Contract, #13)`), and Manager delegating unapproved cross-pair `(research, vendor_vision)` (`Error(Contract, #21)`) — plus two **Dated Local CLI Signer Failures (Not Contract Rejections)** where `f402-manager` lacked the Owner signing key locally on `close()` and `approve_pair()`. Contract-level authorization enforcement on `close()` and `approve_pair()` is verified directly by the Rust non-`mock_all_auths` tests (`test_auth_manager_cannot_close_and_drain_owner_funds` and `test_auth_manager_cannot_approve_pair`). *(Historical active-mission logs ran without `--send=no`; separate dated unsigned `--send=no` simulation logs captured on the closed contract return `Error(Contract, #4) MissionNotActive` at Ledger `6502208` and are not independent live tx proof.)*
 - Research remained isolated and completed another `0.08 USDC` payment (`0.20` total).
-- Owner called `close()`, reclaiming `0.70 USDC` (`0.30` reserve + `0.40` unused grants) back to treasury (`0.00 USDC` left in vault). Across all `11` transactions and `5` actual USDC SAC `transfer` events, total transferred volume equals **`2.00 USDC` (`20,000,000` stroops)** (`1.00` funding + `0.30` payments + `0.70` refund).
+- Owner called `close()`, reclaiming `0.70 USDC` (`0.30` reserve + `0.40` unused grants) back to treasury (`0.00 USDC` left in vault). Across all `11` transactions and `5` actual USDC SAC `transfer` events, total transferred volume equals **`2.00 USDC` (`20,000,000` stroops)** (`1.00` funding + `0.30` payments + `0.70` refund). Because MissionVault v2 `CCDEJY...TOBQ` is permanently **`CLOSED`**, all on-chain balances and history remain immutably auditable read-only via `npm run verify:testnet` and `npm run --silent sdk:plan -- --manifest sdk/examples/mission-v2-inspect.json --json`.
+
+**Separate Local Simulations (R8.2 + R9.1 — Published on Public GitHub `main`; Vercel Production Still Serves Earlier R6 Snapshot Pending Separate Owner Deploy Approval):**
+- **`/rescue` — Mission Rescue & Risk Radar (`1.00 = 0.32 + 0.68`, Local Model Only):** Demonstrates **vendor / delivery-path failover** (re-routing the same `f402-research` worker signer to Owner-approved `f402-vendor-vision` — does not recover worker-key offline loss). Across `3` settled / `4` attempted payments, Payment A (`0.12 USDC`) stays honestly classified `Paid · Delivery Unknown`, Payment B (`0.10`) and Backup C (`0.10`) verify local template SVGs separately from external delivery or on-chain receipts, `revoke_pair()` blocks `0.58` without refunding, `revoke()` unlocks `0.58`, Owner `approve_pair()` authorizes the pair (Manager `grant()` sets the `0.10` cap), and Stage 9 simulated `close()` realizes `0.68 USDC` refund (`1.00 = 0.32 + 0.68`).
+- **`/checkout` & `/sandbox` — Local Loopback 402 SVG Checkout & Policy Compare:** Wallet-free local simulation workflows (`npm run demo:agent-checkout`, `http://localhost:3000/checkout`, `http://localhost:3000/sandbox#policy-compare`) strictly excluded from the `1.00 / 0.30 / 0.70` CFO receipt (`/panel#cfo-receipt`). Video walkthrough is **optional**.
 
 *(Scope Note: Built exclusively for Official Testnet USDC SAC; subject to Stellar asset issuer freeze/clawback and `518_400`-ledger target Soroban TTL extensions clamped to network `max_ttl()` — calendar lifetime depends on network TTL settings, ledger cadence, and most recent `extend_ttl` call rather than a fixed ~30-day guarantee — plus `RestoreFootprintOp` / auto-restore on archived entries; **Mainnet NO-GO**.)*
 
@@ -38,7 +52,7 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 
 ## 2. 3-Minute Demo Video Script (Turkish Narration + English Subtitles)
 
-*(Aligned with `docs/Float402-MissionControl-EN.srt` and the 1080p screen recording)*
+*(Optional walkthrough script aligned with `docs/Float402-MissionControl-EN.srt` — no video recorded yet; video is optional for submission)*
 
 - `[0:00–0:25]` **Problem:** Şirket parasına sınırsız erişen AI ajanları ve prompt tabanlı kontrollerin kırılganlığı.
 - `[0:25–0:55]` **Owner Whitelist & Grant Kurulumu (Stage 1):** Owner'ın `(worker, vendor)` çiftlerini onaylaması, `1.00 USDC` fonlaması; Manager'ın yetkisiz para çekemeden `0.40` ve `0.30 USDC` bütçe ayırması (`0.30` rezerv).
@@ -55,16 +69,16 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 
 | Deliverable | Status / Value | Verification & Notes |
 | :--- | :--- | :--- |
-| **1. 3-Minute Demo Video** | Ready to record (`0/1` recorded) | Record live screen walkthrough following Section 2 & [`docs/DEMO-SCENARIO.md`](DEMO-SCENARIO.md) |
+| **1. 3-Minute Demo Video (Optional)** | Optional / Ready to record | Record live walkthrough following Section 2 & [`docs/DEMO-SCENARIO.md`](DEMO-SCENARIO.md) (optional for submission) |
 | **2. English Subtitle File** | Ready | [`docs/Float402-MissionControl-EN.srt`](Float402-MissionControl-EN.srt) |
-| **3. Public GitHub Repository** | Live / Verified | [`https://github.com/WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) (`main`, clean single-history public release) |
-| **4. Vercel Read-Only Dashboard** | Live / Verified | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) (read-only Next.js 15 app, zero secrets/env vars, unauthenticated HTTP `200`) |
+| **3. Public GitHub Repository** | Live / Verified (`R9.1` Clean Snapshot) | [`https://github.com/WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) (`main`, verified `99`-file R9.1 snapshot published; clean public commit history) |
+| **4. Vercel Read-Only Dashboard** | Live / Verified (Earlier R6 Snapshot) | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) (currently serves the earlier R6 snapshot; R8.2/R9.1 web update pending separate Owner Vercel deploy approval) |
 | **5. Independent Verifier Command** | Verified (`19/19` fail-closed tests PASS) | `npm ci && npm run verify:testnet && npm run test:verifier` |
-| **6. Active Testnet Contract (v2)** | Verified on live Soroban RPC | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
+| **6. Closed Historical Testnet Contract (v2)** | Permanently `CLOSED` · Verified on live Soroban RPC | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) *(immutable `1.00 / 0.30 / 0.70` history)* |
 | **7. Compiled & Live WASM SHA-256** | Bit-identical (`19,235` bytes) | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` |
 | **8. Official Testnet USDC SAC** | Verified (`7` decimals, `Testnet-only`) | [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) (Issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) |
 | **9. License & Third-Party Notices** | Preserved | MIT License ([`LICENSE`](../LICENSE)) · lockfile dependency notices preserved in `package-lock.json` & `Cargo.lock` |
-| **10. DoraHacks BUIDL Submit** | Pending `Owner Approval Gate #3` | Final submit only after Owner approves GitHub push, Vercel URL, and recorded video |
+| **10. DoraHacks BUIDL Submit** | Pending `Owner Approval Gate #3` | Final submit only after Owner approves GitHub push, Vercel URL, and (optional) video |
 
 ### Verified 11 Confirmed Testnet Transactions (`CCDEJY...TOBQ`)
 

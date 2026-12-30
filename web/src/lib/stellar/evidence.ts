@@ -174,12 +174,35 @@ export type ExpectedAccounting = {
   vaultFinalBalanceStroops: string;
 };
 
+export type HistoricalTransferRecord = {
+  stage: string;
+  action: string;
+  txHash: string;
+  ledger: number;
+  assetContractId: string;
+  from: string;
+  to: string;
+  sep11Asset?: string;
+  amountStroops: string;
+};
+
+export type GrantPartitionContext = {
+  missionStatus?: number;
+  missionExpired?: boolean;
+  nowSec?: bigint | number | string | null;
+};
+
 export type GrantRemainingPartition = {
   spendable: bigint;
   pausedReserved: bigint;
+  expiredReserved: bigint;
+  closedReclaimed: bigint;
+  unknownTimeReserved: bigint;
+  revokedRemaining: bigint;
   totalRemaining: bigint;
   spendableGrantIds: string[];
   pausedGrantIds: string[];
+  nonSpendableReasons: string[];
 };
 
 export type StageNumber = 1 | 2 | 3 | 4 | 5;
@@ -249,6 +272,7 @@ export type StaticEvidenceBundle = {
   expectedAccounting: ExpectedAccounting;
   historicalTransferDeltasStroops: SacBalancesView;
   historicalTransferTotalStroops: string;
+  historicalTransfers?: HistoricalTransferRecord[];
   confirmedTxs: ConfirmedTxRecord[];
   rejectedSimulations: RejectedSimulationRecord[];
   postCloseUnsignedProbes: PostCloseUnsignedProbe[];
@@ -512,22 +536,65 @@ export function parseSacBalances(raw: Record<keyof SacBalancesView, unknown>): P
 }
 
 /**
- * Separates spendable active grant remaining balances from paused-reserved balances
- * whose (agent, vendor) pair was revoked by the Owner.
+ * Derives consistent mission/expiry/time context for partitionGrantRemainingStroops
+ * so /panel and CFO Receipt always perform the exact same classification.
+ */
+export function derivePartitionContextFromLivePayload(
+  live: Pick<LiveMissionPayload, "dataState" | "verified" | "observedAtUtc" | "contractStatus">,
+): GrantPartitionContext {
+  const cs = live.contractStatus;
+  let nowSec: bigint | null = null;
+  if (
+    (live.dataState === "live-verified" || live.dataState === "cached-verified") &&
+    live.verified === true
+  ) {
+    const parsedMs = Date.parse(live.observedAtUtc);
+    if (Number.isFinite(parsedMs) && parsedMs > 0) {
+      nowSec = BigInt(Math.floor(parsedMs / 1000));
+    }
+  }
+  return {
+    missionStatus: cs?.status,
+    missionExpired: cs?.expired,
+    nowSec,
+  };
+}
+
+/**
+ * Separates genuinely spendable active grant remaining balances from paused,
+ * expired, revoked, closed-reclaimed, exhausted, or unknown-time balances.
  */
 export function partitionGrantRemainingStroops(
   grants: ReadonlyArray<
-    Pick<ContractGrantView, "grant_id" | "remaining" | "revoked" | "pair_approved">
+    Pick<ContractGrantView, "grant_id" | "remaining" | "revoked" | "pair_approved"> & {
+      computed_status?: number;
+      expiry?: string;
+    }
   >,
+  context?: GrantPartitionContext,
 ): GrantRemainingPartition {
   if (!Array.isArray(grants)) {
     throw new Error("grants must be an array");
   }
+  let nowBig: bigint | null | undefined = undefined;
+  if (context && context.nowSec !== undefined) {
+    if (context.nowSec === null) {
+      nowBig = null;
+    } else {
+      nowBig = parseStrictNonNegativeBigInt(context.nowSec, "partitionContext.nowSec");
+    }
+  }
+
   let spendable = 0n;
   let pausedReserved = 0n;
+  let expiredReserved = 0n;
+  let closedReclaimed = 0n;
+  let unknownTimeReserved = 0n;
+  let revokedRemaining = 0n;
   let totalRemaining = 0n;
   const spendableGrantIds: string[] = [];
   const pausedGrantIds: string[] = [];
+  const nonSpendableReasons: string[] = [];
 
   for (let i = 0; i < grants.length; i++) {
     const g = grants[i];
@@ -544,24 +611,83 @@ export function partitionGrantRemainingStroops(
       throw new Error(`Invalid grants[${i}].pair_approved`);
     }
     const rem = parseStrictNonNegativeBigInt(g.remaining, `grants[${i}].remaining`);
+    const expiryBig =
+      g.expiry !== undefined
+        ? parseStrictNonNegativeBigInt(g.expiry, `grants[${i}].expiry`)
+        : null;
     totalRemaining += rem;
-    if (!g.revoked && rem > 0n) {
-      if (g.pair_approved) {
-        spendable += rem;
-        spendableGrantIds.push(g.grant_id);
-      } else {
-        pausedReserved += rem;
-        pausedGrantIds.push(g.grant_id);
+    if (rem === 0n) {
+      continue;
+    }
+
+    if (g.revoked) {
+      revokedRemaining += rem;
+      nonSpendableReasons.push(`${g.grant_id}: revoked`);
+      continue;
+    }
+    if (context?.missionStatus === 2) {
+      closedReclaimed += rem;
+      nonSpendableReasons.push(`${g.grant_id}: mission closed`);
+      continue;
+    }
+    if (context?.missionExpired === true) {
+      expiredReserved += rem;
+      nonSpendableReasons.push(`${g.grant_id}: mission expired`);
+      continue;
+    }
+    if (typeof g.computed_status === "number") {
+      if (g.computed_status === 2) {
+        expiredReserved += rem;
+        nonSpendableReasons.push(`${g.grant_id}: computed_status EXPIRED`);
+        continue;
+      }
+      if (g.computed_status === 1) {
+        revokedRemaining += rem;
+        nonSpendableReasons.push(`${g.grant_id}: computed_status REVOKED`);
+        continue;
+      }
+      if (g.computed_status === 3) {
+        nonSpendableReasons.push(`${g.grant_id}: computed_status EXHAUSTED`);
+        continue;
+      }
+      if (g.computed_status !== 0) {
+        unknownTimeReserved += rem;
+        nonSpendableReasons.push(`${g.grant_id}: unknown status`);
+        continue;
       }
     }
+    if (expiryBig !== null && nowBig !== undefined && nowBig !== null && expiryBig <= nowBig) {
+      expiredReserved += rem;
+      nonSpendableReasons.push(`${g.grant_id}: grant expiry <= now`);
+      continue;
+    }
+    if (!g.pair_approved) {
+      pausedReserved += rem;
+      pausedGrantIds.push(g.grant_id);
+      nonSpendableReasons.push(`${g.grant_id}: pair paused`);
+      continue;
+    }
+    if (nowBig === null) {
+      unknownTimeReserved += rem;
+      nonSpendableReasons.push(`${g.grant_id}: unverified ledger time`);
+      continue;
+    }
+
+    spendable += rem;
+    spendableGrantIds.push(g.grant_id);
   }
 
   return {
     spendable,
     pausedReserved,
+    expiredReserved,
+    closedReclaimed,
+    unknownTimeReserved,
+    revokedRemaining,
     totalRemaining,
     spendableGrantIds,
     pausedGrantIds,
+    nonSpendableReasons,
   };
 }
 
@@ -724,6 +850,27 @@ export function formatLedgerRangeLabel(
   return "Unavailable";
 }
 
+/** Use one trust boundary for initial render, refresh and receipt export. */
+export function resolveMissionPayload(value: unknown, pinned: LiveMissionPayload): LiveMissionPayload {
+  if (!isValidLiveMissionPayload(value)) {
+    const error = "Response identity or data does not match verified Testnet evidence.";
+    return {
+      ...pinned, source: "live-rpc", dataState: "verification-failed",
+      transportOk: true, ok: false, verified: false, error,
+      verificationErrors: [error], contractStatus: null, grants: null,
+      approvedPairs: null, sacBalancesStroops: null, sacBalanceDeltasStroops: null,
+      invariantOk: false, wasmHashMatches: false,
+    };
+  }
+  return value.dataState === "snapshot-fallback" ? {
+    ...pinned,
+    error: value.error,
+    cached: value.cached,
+    cacheAgeMs: value.cacheAgeMs,
+    upstreamCallsThisRequest: value.upstreamCallsThisRequest,
+  } : value;
+}
+
 /** Strict runtime type guard for API responses consumed by the client dashboard across all 4 data states. */
 export function isValidLiveMissionPayload(value: unknown): value is LiveMissionPayload {
   if (!isRecord(value)) return false;
@@ -836,6 +983,20 @@ export function isValidLiveMissionPayload(value: unknown): value is LiveMissionP
     }
   }
 
+  if (value.dataState !== "verification-failed") {
+    const pinned = rawSnapshot;
+    if (value.contractId !== pinned.contractId ||
+        value.assetContractId !== pinned.assetContractId ||
+        value.assetSymbol !== pinned.assetSymbol ||
+        value.networkPassphrase !== pinned.networkPassphrase ||
+        value.onChainWasmHash !== pinned.onChainWasmHash ||
+        value.wasmByteLength !== pinned.wasmByteLength ||
+        !isRecord(value.contractStatus) ||
+        value.contractStatus.owner !== pinned.contractStatus.owner ||
+        value.contractStatus.manager !== pinned.contractStatus.manager ||
+        value.contractStatus.asset !== pinned.contractStatus.asset) return false;
+  }
+
   const hasAllVerifiedObjects =
     value.contractStatus !== null &&
     value.grants !== null &&
@@ -887,8 +1048,13 @@ export function isValidLiveMissionPayload(value: unknown): value is LiveMissionP
         typeof value.error === "string" &&
         value.error.length > 0
       );
-    case "snapshot-fallback":
+    case "snapshot-fallback": {
+      const pinned = getStaticEvidence().initialSnapshot;
       return (
+        Object.entries(pinned).every(([key, expected]) =>
+          // Request metadata varies when RPC fails or the negative cache is hit.
+          ["cached", "cacheAgeMs", "upstreamCallsThisRequest"].includes(key) ||
+          JSON.stringify(value[key]) === JSON.stringify(expected)) &&
         value.ok === false &&
         value.transportOk === false &&
         value.verified === false &&
@@ -897,6 +1063,7 @@ export function isValidLiveMissionPayload(value: unknown): value is LiveMissionP
         hasAllVerifiedObjects &&
         (value.error === undefined || typeof value.error === "string")
       );
+    }
     default:
       return false;
   }
@@ -1056,6 +1223,7 @@ export function parseStaticEvidence(
     if (vt.status !== "SUCCESS") {
       throw new Error(`Non-success verifiedTx: ${vt.txHash}`);
     }
+    if (txLedgerMap.has(vt.txHash)) throw new Error("Duplicate verified transaction");
     txLedgerMap.set(vt.txHash, {
       status: vt.status,
       ledger: vt.ledger,
@@ -1066,6 +1234,7 @@ export function parseStaticEvidence(
   if (!Array.isArray(runInput.confirmedTxs)) {
     throw new Error("confirmedTxs must be an array");
   }
+  const verifiedRows = new Map(snapshotInput.verifiedTxs.map(row => [row.txHash, row]));
   const confirmedTxs: ConfirmedTxRecord[] = runInput.confirmedTxs.map((tx, idx) => {
     if (!isRecord(tx) || !isStellarTxHash(tx.txHash)) {
       throw new Error(`Invalid confirmedTx[${idx}] txHash`);
@@ -1147,6 +1316,123 @@ export function parseStaticEvidence(
     if (!isStellarAccount(actor.address)) {
       throw new Error(`Invalid actor address ${k}: ${actor.address}`);
     }
+  }
+
+  // B5: Parse and strictly cross-bind snapshot.historicalTransfers against confirmedTxs
+  if (!Array.isArray(snapshotInput.historicalTransfers) || snapshotInput.historicalTransfers.length === 0) {
+    throw new Error("Snapshot historicalTransfers must be a non-empty array");
+  }
+  const historicalTransfers: HistoricalTransferRecord[] = snapshotInput.historicalTransfers.map(
+    (tr, idx) => {
+      if (!isRecord(tr) || !isStellarTxHash(tr.txHash)) {
+        throw new Error(`Invalid historicalTransfers[${idx}].txHash`);
+      }
+      if (typeof tr.ledger !== "number" || !Number.isSafeInteger(tr.ledger) || tr.ledger <= 0) {
+        throw new Error(`Invalid historicalTransfers[${idx}].ledger`);
+      }
+      if (tr.assetContractId !== asset.contractId) {
+        throw new Error(
+          `historicalTransfers[${idx}] assetContractId (${String(tr.assetContractId)}) !== expected (${asset.contractId})`,
+        );
+      }
+      if ((!isStellarAccount(tr.from) && !isStellarContract(tr.from)) || (!isStellarAccount(tr.to) && !isStellarContract(tr.to))) {
+        throw new Error(`Invalid historicalTransfers[${idx}] from/to address`);
+      }
+      const amt = parseStrictNonNegativeBigInt(
+        tr.amountStroops,
+        `historicalTransfers[${idx}].amountStroops`,
+      );
+      if (amt <= 0n) {
+        throw new Error(`historicalTransfers[${idx}] amountStroops must be > 0`);
+      }
+      return {
+        stage: String(tr.stage ?? ""),
+        action: String(tr.action ?? ""),
+        txHash: tr.txHash,
+        ledger: tr.ledger,
+        assetContractId: String(tr.assetContractId),
+        from: String(tr.from),
+        to: String(tr.to),
+        ...(tr.sep11Asset !== undefined ? { sep11Asset: String(tr.sep11Asset) } : {}),
+        amountStroops: amt.toString(),
+      };
+    },
+  );
+
+  const transfersByHash = new Map<string, HistoricalTransferRecord>();
+  let transferSum = 0n;
+  for (const tr of historicalTransfers) {
+    if (transfersByHash.has(tr.txHash)) {
+      throw new Error(`Duplicate historicalTransfer txHash: ${tr.txHash}`);
+    }
+    transfersByHash.set(tr.txHash, tr);
+    transferSum += BigInt(tr.amountStroops);
+  }
+  if (transferSum !== BigInt(historicalTransferTotalStroops)) {
+    throw new Error(
+      `historicalTransfers sum (${transferSum}) !== historicalTransferTotalStroops (${historicalTransferTotalStroops})`,
+    );
+  }
+
+  let matchedTransfersCount = 0;
+  for (const tx of confirmedTxs) {
+    if (tx.action !== "fund" && tx.action !== "pay" && tx.action !== "close") {
+      continue;
+    }
+    const tr = transfersByHash.get(tx.txHash);
+    if (!tr) {
+      throw new Error(`Transfer mismatch: confirmedTx ${tx.txHash} missing from historicalTransfers`);
+    }
+    if (tr.action !== tx.action || tr.stage !== tx.stage || tr.ledger !== tx.ledger) {
+      throw new Error(
+        `Transfer mismatch for ${tx.txHash}: metadata (${tr.stage}/${tr.action}/${tr.ledger}) !== confirmedTx (${tx.stage}/${tx.action}/${tx.ledger})`,
+      );
+    }
+    if (tr.amountStroops !== tx.amountStroops) {
+      throw new Error(
+        `Transfer amount mismatch for ${tx.txHash}: ${tr.amountStroops} !== ${tx.amountStroops}`,
+      );
+    }
+    let expectedFrom = "";
+    let expectedTo = "";
+    if (tx.action === "fund") {
+      expectedFrom = actors.owner.address;
+      expectedTo = String(runInput.contractId);
+    } else if (tx.action === "close") {
+      expectedFrom = String(runInput.contractId);
+      expectedTo = actors.owner.address;
+    } else if (tx.action === "pay") {
+      expectedFrom = String(runInput.contractId);
+      const vendorActor = tx.vendor ? actors[tx.vendor as ActorKey] : undefined;
+      if (!vendorActor) {
+        throw new Error(`Transfer mismatch: missing vendor actor for pay tx ${tx.txHash}`);
+      }
+      expectedTo = vendorActor.address;
+    }
+    if (tr.from !== expectedFrom || tr.to !== expectedTo) {
+      throw new Error(
+        `Transfer endpoint mismatch for ${tx.txHash} (${tx.action}): ${tr.from}->${tr.to} !== ${expectedFrom}->${expectedTo}`,
+      );
+    }
+    matchedTransfersCount += 1;
+  }
+  if (new Set(confirmedTxs.map(tx => tx.txHash)).size !== confirmedTxs.length ||
+      confirmedTxs.length !== verifiedRows.size) {
+    throw new Error("Verified transaction mismatch: incomplete or repeated transaction");
+  }
+  for (const tx of confirmedTxs) {
+    const row = verifiedRows.get(tx.txHash);
+    if (!row || row.action !== tx.action || row.stage !== tx.stage ||
+        row.actor !== tx.actor || row.amountStroops !== tx.amountStroops ||
+        row.label !== tx.label) {
+      throw new Error("Verified transaction mismatch for " + tx.txHash);
+    }
+  }
+
+  if (matchedTransfersCount !== historicalTransfers.length) {
+    throw new Error(
+      `Transfer count mismatch: matched ${matchedTransfersCount} !== ${historicalTransfers.length}`,
+    );
   }
 
   const latestLedger =
@@ -1240,6 +1526,7 @@ export function parseStaticEvidence(
     expectedAccounting,
     historicalTransferDeltasStroops,
     historicalTransferTotalStroops,
+    historicalTransfers,
     confirmedTxs,
     rejectedSimulations,
     postCloseUnsignedProbes,

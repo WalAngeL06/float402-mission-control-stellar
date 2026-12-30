@@ -8,7 +8,9 @@
     "test:verifier": "node --test scripts/verify-testnet.test.mjs",
     "security:scan": "node scripts/security-scan.mjs",
     "sdk:plan": "node sdk/cli.mjs",
-    "test:sdk": "node --test sdk/sdk.test.mjs"
+    "test:sdk": "node --test sdk/sdk.test.mjs",
+    "demo:agent-checkout": "node checkout/server.mjs",
+    "test:checkout": "node --test checkout/checkout.test.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

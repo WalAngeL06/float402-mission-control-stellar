@@ -1941,3 +1941,322 @@ describe("R6 custom actor deterministic aliases & non-silent max_per_payment", (
   });
 });
 
+describe("R7 precondition-safe 1-click probe planner (QA Bugs 1, 2, 3 & edge states)", () => {
+  const knownActors = {
+    owner: { alias: "f402-owner", address: PARITY_ACTORS.owner, role: "owner" },
+    manager: { alias: "f402-manager", address: PARITY_ACTORS.manager, role: "manager" },
+    research: { alias: "f402-research", address: PARITY_ACTORS.research, role: "worker" },
+    vision: { alias: "f402-vision", address: PARITY_ACTORS.vision, role: "worker" },
+    vendor_research: {
+      alias: "f402-vendor-research",
+      address: PARITY_ACTORS.vendorResearch,
+      role: "vendor",
+    },
+    vendor_vision: {
+      alias: "f402-vendor-vision",
+      address: PARITY_ACTORS.vendorVision,
+      role: "vendor",
+    },
+  };
+
+  type PlannedProbeResult = {
+    readonly ready: boolean;
+    readonly actionLabel: string;
+    readonly expectedOutcome?: string;
+    readonly reason?: string;
+    readonly batch?: ReadonlyArray<{
+      readonly label: string;
+      readonly attemptedAmountText?: string | null;
+      readonly op: Parameters<typeof evaluateOperation>[1];
+    }>;
+  };
+
+  const getPlanner = (): ((
+    probeId: string,
+    state: SandboxState,
+    actors: typeof knownActors,
+    opts?: { invoiceSeq?: number; nextOpSeq?: number },
+  ) => PlannedProbeResult) => {
+    const mod = sandboxExport as Record<string, unknown>;
+    assert.equal(typeof mod.planSandboxProbe, "function");
+    return mod.planSandboxProbe as (
+      probeId: string,
+      state: SandboxState,
+      actors: typeof knownActors,
+      opts?: { invoiceSeq?: number; nextOpSeq?: number },
+    ) => PlannedProbeResult;
+  };
+
+  function runPlannedBatch(state: SandboxState, plan: PlannedProbeResult) {
+    assert.equal(plan.ready, true, plan.reason ?? "Expected plan.ready === true");
+    assert.ok(plan.batch && plan.batch.length > 0);
+    let cur = state;
+    const decisions = [];
+    for (const item of plan.batch) {
+      const dec = evaluateOperation(cur, item.op, { now: cur.now });
+      decisions.push(dec);
+      if (dec.ok) cur = dec.state;
+    }
+    return { finalState: cur, decisions };
+  }
+
+  it("QA Bug #1 (#15): Active Mission reset selects Vision (0.30/0.25), avoids Research (0.40/0.20), and blocks virtual spend when impossible", () => {
+    const planSandboxProbe = getPlanner();
+    const active = setupActiveMissionWithGrants();
+    const plan = planSandboxProbe("exceeds_remaining_cap", active, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 1,
+    });
+    const { finalState, decisions } = runPlannedBatch(active, plan);
+    assert.equal(decisions.length, 2);
+    assert.equal(decisions[0].ok, true);
+    assert.equal(decisions[1].ok, false);
+    assert.deepEqual(decisions[1].contractError, { code: 15, name: "ExceedsGrantRemaining" });
+    const research = finalState.grants.find((g) => g.grantId === "research")!;
+    assert.equal(research.spent, 0n);
+
+    // Build Clean + Fund 1.00 + single grant 0.40 / 0.20 where remaining >= 2*max -> cannot prep into #15 in 1 tx
+    let onlyResearch = createFreshState();
+    for (const op of [
+      {
+        action: "approve_pair",
+        sourceAccount: PARITY_ACTORS.owner,
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+      },
+      { action: "fund", sourceAccount: PARITY_ACTORS.owner, amountStroops: "10000000" },
+      {
+        action: "grant",
+        sourceAccount: PARITY_ACTORS.manager,
+        grantId: "only_res",
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+        cap: "0.40",
+        maxPerPayment: "0.20",
+        expiry: PARITY_TIMESTAMPS.grantExpiry,
+      },
+    ] as const) {
+      onlyResearch = evaluateOperation(onlyResearch, op).state;
+    }
+
+    const blockedPlan = planSandboxProbe("exceeds_remaining_cap", onlyResearch, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 1,
+    });
+    assert.equal(blockedPlan.ready, false);
+    assert.ok(blockedPlan.reason && blockedPlan.reason.length > 10);
+  });
+
+  it("QA Bug #2 (#21): dynamically finds an unapproved cross-pair after (research, vendor_vision) is approved and refuses to allocate when none remain", () => {
+    const planSandboxProbe = getPlanner();
+    let active = setupActiveMissionWithGrants();
+    // Approve (research, vendor_vision)
+    active = evaluateOperation(active, {
+      action: "approve_pair",
+      sourceAccount: PARITY_ACTORS.owner,
+      agent: PARITY_ACTORS.research,
+      vendor: PARITY_ACTORS.vendorVision,
+    }).state;
+
+    const dynamicPlan = planSandboxProbe("revoked_or_unapproved_pair", active, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 10,
+    });
+    const { finalState, decisions } = runPlannedBatch(active, dynamicPlan);
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0].ok, false);
+    assert.deepEqual(decisions[0].contractError, { code: 21, name: "PairNotApproved" });
+    assert.equal(finalState.grantCount, active.grantCount);
+
+    // Approve remaining cross-pair (vision, vendor_research) -> no unapproved pair left -> ready: false
+    active = evaluateOperation(active, {
+      action: "approve_pair",
+      sourceAccount: PARITY_ACTORS.owner,
+      agent: PARITY_ACTORS.vision,
+      vendor: PARITY_ACTORS.vendorResearch,
+    }).state;
+    const exhaustedPairsPlan = planSandboxProbe("revoked_or_unapproved_pair", active, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 11,
+    });
+    assert.equal(exhaustedPairsPlan.ready, false);
+    assert.ok(exhaustedPairsPlan.reason && exhaustedPairsPlan.reason.length > 10);
+  });
+
+  it("QA Bug #3 (#16): scales prep/replay on 0.05/0.05 grant to hit #16 (not #15) and rejects zero-spend when <= 1 stroop remains", () => {
+    const planSandboxProbe = getPlanner();
+    let tinyState = createFreshState();
+    for (const op of [
+      {
+        action: "approve_pair",
+        sourceAccount: PARITY_ACTORS.owner,
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+      },
+      { action: "fund", sourceAccount: PARITY_ACTORS.owner, amount: "1.00" },
+      {
+        action: "grant",
+        sourceAccount: PARITY_ACTORS.manager,
+        grantId: "tiny_05",
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+        cap: "0.05",
+        maxPerPayment: "0.05",
+        expiry: PARITY_TIMESTAMPS.grantExpiry,
+      },
+    ] as const) {
+      tinyState = evaluateOperation(tinyState, op).state;
+    }
+
+    const tinyPlan = planSandboxProbe("duplicate_invoice", tinyState, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 1,
+    });
+    const { finalState, decisions } = runPlannedBatch(tinyState, tinyPlan);
+    assert.equal(decisions.length, 2);
+    assert.equal(decisions[0].ok, true);
+    assert.equal(decisions[1].ok, false);
+    assert.deepEqual(decisions[1].contractError, { code: 16, name: "InvoiceAlreadyPaid" });
+    assert.equal(finalState.spent, 250_000n);
+    assert.equal(finalState.paidInvoices.length, 1);
+
+    // 1-stroop remaining grant with no prior paid invoices -> precondition not met (zero spend)
+    let oneStroopState = createFreshState();
+    for (const op of [
+      {
+        action: "approve_pair",
+        sourceAccount: PARITY_ACTORS.owner,
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+      },
+      { action: "fund", sourceAccount: PARITY_ACTORS.owner, amount: "1.00" },
+      {
+        action: "grant",
+        sourceAccount: PARITY_ACTORS.manager,
+        grantId: "one_stroop",
+        agent: PARITY_ACTORS.research,
+        vendor: PARITY_ACTORS.vendorResearch,
+        capStroops: "1",
+        maxPerPaymentStroops: "1",
+        expiry: PARITY_TIMESTAMPS.grantExpiry,
+      },
+    ] as const) {
+      oneStroopState = evaluateOperation(oneStroopState, op).state;
+    }
+    const impossibleDup = planSandboxProbe("duplicate_invoice", oneStroopState, knownActors, {
+      invoiceSeq: 1,
+      nextOpSeq: 1,
+    });
+    assert.equal(impossibleDup.ready, false);
+  });
+
+  it("verifies all 8 probes independently on Active Mission and blocks impossible probes cleanly on Clean/Expired/Closed/Paused/Partial", () => {
+    const planSandboxProbe = getPlanner();
+    const active = setupActiveMissionWithGrants();
+
+    const expectedActive: Array<{ id: string; code: number | null; local?: string }> = [
+      { id: "valid_payment", code: null },
+      { id: "wrong_vendor", code: 13 },
+      { id: "exceeds_max_per_tx", code: 14 },
+      { id: "exceeds_remaining_cap", code: 15 },
+      { id: "duplicate_invoice", code: 16 },
+      { id: "revoked_or_unapproved_pair", code: 21 },
+      { id: "wrong_actor", code: null, local: "LOCAL_WRONG_ACTOR" },
+      { id: "post_close_vs_missing_grant", code: 9 },
+    ];
+
+    for (const spec of expectedActive) {
+      const plan = planSandboxProbe(spec.id, active, knownActors, { invoiceSeq: 1, nextOpSeq: 1 });
+      const { finalState, decisions } = runPlannedBatch(active, plan);
+      assert.equal(finalState.invariantOk, true, spec.id);
+      const last = decisions[decisions.length - 1];
+      if (spec.code === null && !spec.local) {
+        assert.equal(last.ok, true, spec.id);
+      } else if (spec.local) {
+        assert.equal(last.localErrorCode, spec.local, spec.id);
+      } else {
+        assert.equal(last.contractError?.code, spec.code, spec.id);
+      }
+      if (spec.id === "post_close_vs_missing_grant") {
+        assert.equal(decisions.length, 3);
+        assert.equal(decisions[0].ok, true);
+        assert.equal(decisions[1].contractError?.code, 4);
+        assert.equal(decisions[2].contractError?.code, 9);
+      }
+    }
+
+    // Clean Unfunded Vault: #13, #14, #15, #16, #21, valid_payment must be ready: false; wrong_actor & post_close_vs_missing_grant (#4 vs #9) ready
+    const clean = createFreshState();
+    for (const id of [
+      "valid_payment",
+      "wrong_vendor",
+      "exceeds_max_per_tx",
+      "exceeds_remaining_cap",
+      "duplicate_invoice",
+      "revoked_or_unapproved_pair",
+    ]) {
+      assert.equal(planSandboxProbe(id, clean, knownActors).ready, false, `clean:${id}`);
+    }
+    assert.equal(planSandboxProbe("wrong_actor", clean, knownActors).ready, true);
+    assert.equal(planSandboxProbe("post_close_vs_missing_grant", clean, knownActors).ready, true);
+
+    // Expired Mission (now == missionExpiry): #13/#14/#15/#16/#21/valid_payment ready: false (would hit #5)
+    const expiredMission = createSandboxState({
+      ...active,
+      now: active.missionExpiry,
+    });
+    for (const id of [
+      "valid_payment",
+      "wrong_vendor",
+      "exceeds_max_per_tx",
+      "exceeds_remaining_cap",
+      "duplicate_invoice",
+      "revoked_or_unapproved_pair",
+    ]) {
+      assert.equal(planSandboxProbe(id, expiredMission, knownActors).ready, false, `expired:${id}`);
+    }
+
+    // Closed Mission: same + post_close_vs_missing_grant ready (does not attempt double close #3)
+    const closed = evaluateOperation(active, { action: "close", sourceAccount: PARITY_ACTORS.owner }).state;
+    assert.equal(planSandboxProbe("valid_payment", closed, knownActors).ready, false);
+    const closedPostProbe = planSandboxProbe("post_close_vs_missing_grant", closed, knownActors);
+    const closedRun = runPlannedBatch(closed, closedPostProbe);
+    assert.equal(closedRun.decisions[0].contractError?.code, 4);
+    assert.equal(closedRun.decisions[1].contractError?.code, 9);
+
+    // Paused Pair (revoke_pair research): revoked_or_unapproved_pair prefers paying paused grant (#21)
+    const paused = evaluateOperation(active, {
+      action: "revoke_pair",
+      sourceAccount: PARITY_ACTORS.owner,
+      agent: PARITY_ACTORS.research,
+      vendor: PARITY_ACTORS.vendorResearch,
+    }).state;
+    const pausedProbe = planSandboxProbe("revoked_or_unapproved_pair", paused, knownActors);
+    const pausedRun = runPlannedBatch(paused, pausedProbe);
+    assert.equal(pausedProbe.batch![0].op.action, "pay");
+    assert.equal(pausedRun.decisions[0].contractError?.code, 21);
+
+    // Partially spent research (0.30 paid -> 0.10 remaining < 0.20 max): #15 runs directly without extra prep
+    const partial = evaluateOperation(active, {
+      action: "pay",
+      sourceAccount: PARITY_ACTORS.research,
+      grantId: "research",
+      invoiceId: PARITY_INVOICES.r1,
+      vendor: PARITY_ACTORS.vendorResearch,
+      amount: "0.20",
+    }).state;
+    const partial2 = evaluateOperation(partial, {
+      action: "pay",
+      sourceAccount: PARITY_ACTORS.research,
+      grantId: "research",
+      invoiceId: PARITY_INVOICES.r2,
+      vendor: PARITY_ACTORS.vendorResearch,
+      amount: "0.05",
+    }).state;
+    const partialOverRem = planSandboxProbe("exceeds_remaining_cap", partial2, knownActors);
+    const partialRun = runPlannedBatch(partial2, partialOverRem);
+    assert.equal(partialRun.decisions.length, 1);
+    assert.deepEqual(partialRun.decisions[0].contractError, { code: 15, name: "ExceedsGrantRemaining" });
+  });
+});
+

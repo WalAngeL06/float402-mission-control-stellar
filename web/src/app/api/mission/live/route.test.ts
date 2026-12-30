@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { describe, it } from "node:test";
 import { Address, Networks } from "@stellar/stellar-sdk";
-import type { StaticEvidenceBundle } from "../../../../lib/stellar/evidence.ts";
+import { getStaticEvidence, resolveMissionPayload, type StaticEvidenceBundle } from "../../../../lib/stellar/evidence.ts";
 import {
   createLiveMissionCacheState,
   fetchAndVerifyLiveMission,
@@ -743,4 +743,21 @@ describe("GET /api/mission/live verification, caching, coalescing & fail-closed 
     assert.equal(globalSlow.dataState, "snapshot-fallback");
     assert.match(globalSlow.error ?? "", /timed out|Global live verification timeout/i);
   });
+});
+
+it("B5: offline RPC and negative cache preserve the pinned snapshot and transport metadata", async () => {
+  const evidence = getStaticEvidence();
+  const cacheState = createLiveMissionCacheState();
+  const { client: rpcClient } = makeMockRpc({ throwOn: "getNetwork" });
+  for (const age of [0, 1200]) {
+    const response = await fetchAndVerifyLiveMission({
+      evidence, cacheState, rpcClient, nowMs: () => 3000000 + age, negativeCacheTtlMs: 5000,
+    });
+    const view = resolveMissionPayload(response, evidence.initialSnapshot);
+    assert.equal(view.dataState, "snapshot-fallback");
+    assert.equal(view.cacheAgeMs, age);
+    assert.equal(view.cached, age > 0);
+    assert.equal(view.upstreamCallsThisRequest, age ? 0 : 1);
+    assert.deepEqual(view.sacBalancesStroops, evidence.initialSnapshot.sacBalancesStroops);
+  }
 });

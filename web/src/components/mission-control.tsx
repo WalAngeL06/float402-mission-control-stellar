@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatAssetAmount,
   pct,
@@ -10,9 +10,11 @@ import {
 } from "@/lib/stellar/format";
 import {
   deriveLivePresentationState,
+  derivePartitionContextFromLivePayload,
   formatLedgerRangeLabel,
+  getStaticEvidence,
   grantStatusLabel,
-  isValidLiveMissionPayload,
+  resolveMissionPayload,
   missionStatusLabel,
   nextStageForTabKey,
   partitionGrantRemainingStroops,
@@ -27,6 +29,7 @@ import {
   type StageTimelineSnapshot,
 } from "@/lib/stellar/evidence";
 import { AppTopbar } from "@/components/brand";
+import CfoMissionReceipt from "@/components/cfo-mission-receipt";
 import s from "@/app/mission.module.css";
 
 type MissionControlProps = {
@@ -229,9 +232,12 @@ export default function MissionControl({
   initialLive,
 }: MissionControlProps) {
   const [activeStageNum, setActiveStageNum] = useState<StageNumber>(5);
-  const [live, setLive] = useState<LiveMissionPayload>(initialLive);
+  const staticEvidence = useMemo(() => getStaticEvidence(), []);
+  const pinned = staticEvidence.initialSnapshot;
+  const [live, setLive] = useState<LiveMissionPayload>(() => resolveMissionPayload(initialLive, pinned));
   const [loadingRpc, setLoadingRpc] = useState(true);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
 
   const refreshFromRpc = useCallback(async () => {
     setLoadingRpc(true);
@@ -241,14 +247,11 @@ export default function MissionControl({
         throw new Error(`HTTP ${res.status} from /api/mission/live`);
       }
       const rawData: unknown = await res.json();
-      if (!isValidLiveMissionPayload(rawData)) {
-        throw new Error("Malformed payload schema from /api/mission/live");
-      }
-      setLive(rawData);
+      setLive(resolveMissionPayload(rawData, pinned));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Network error";
       setLive({
-        ...initialLive,
+        ...pinned,
         ok: false,
         transportOk: false,
         verified: false,
@@ -263,7 +266,7 @@ export default function MissionControl({
     } finally {
       setLoadingRpc(false);
     }
-  }, [initialLive]);
+  }, [pinned]);
 
   useEffect(() => {
     void refreshFromRpc();
@@ -293,7 +296,9 @@ export default function MissionControl({
     live.latestLedger,
   );
 
-  const grantPartition = live.grants ? partitionGrantRemainingStroops(live.grants) : null;
+  const grantPartition = live.grants
+    ? partitionGrantRemainingStroops(live.grants, derivePartitionContextFromLivePayload(live))
+    : null;
 
   const statePillClass = roleTagClassForTone(stateBadgeTone);
   const wasmPillClass = roleTagClassForTone(wasmBadgeTone);
@@ -530,6 +535,25 @@ export default function MissionControl({
             ({grantPartition.pausedGrantIds.join(", ")})
           </div>
         )}
+
+        {grantPartition &&
+          (grantPartition.expiredReserved > 0n ||
+            grantPartition.closedReclaimed > 0n ||
+            grantPartition.unknownTimeReserved > 0n ||
+            grantPartition.revokedRemaining > 0n) && (
+            <div className={s.warnBanner} style={{ marginTop: "12px", marginBottom: 0 }}>
+              <strong>Non-Spendable Grant Balances:</strong> Spendable active budget is{" "}
+              <span className={s.mono}>{stroopsToDecimal(grantPartition.spendable)} {assetSymbol}</span>{" "}
+              · Expired:{" "}
+              <span className={s.mono}>{stroopsToDecimal(grantPartition.expiredReserved)} {assetSymbol}</span>{" "}
+              · Closed reclaimed:{" "}
+              <span className={s.mono}>{stroopsToDecimal(grantPartition.closedReclaimed)} {assetSymbol}</span>{" "}
+              · Unknown time:{" "}
+              <span className={s.mono}>{stroopsToDecimal(grantPartition.unknownTimeReserved)} {assetSymbol}</span>{" "}
+              · Revoked:{" "}
+              <span className={s.mono}>{stroopsToDecimal(grantPartition.revokedRemaining)} {assetSymbol}</span>
+            </div>
+          )}
 
         <div
           className={s.balancesGrid}
@@ -957,6 +981,12 @@ export default function MissionControl({
           </div>
         </div>
       </section>
+
+      <CfoMissionReceipt
+        staticEvidence={staticEvidence}
+        livePayload={live}
+        explorerBase={explorerBase}
+      />
 
       </main>
 

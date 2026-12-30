@@ -43,12 +43,43 @@ export interface RedactedSecretLogFields {
   readonly affectedSummary: string;
 }
 
+export type SandboxProbeId =
+  | "valid_payment"
+  | "wrong_vendor"
+  | "exceeds_max_per_tx"
+  | "exceeds_remaining_cap"
+  | "duplicate_invoice"
+  | "revoked_or_unapproved_pair"
+  | "wrong_actor"
+  | "post_close_vs_missing_grant";
+
+export interface PlannedProbeBatchItem {
+  readonly op: RawOperationInput;
+  readonly label: string;
+  readonly attemptedAmountText?: string | null;
+}
+
+export interface PlannedProbeResult {
+  readonly ready: boolean;
+  readonly actionLabel: string;
+  readonly summaryHint: string;
+  readonly expectedOutcome?: string;
+  readonly reason?: string;
+  readonly batch?: readonly PlannedProbeBatchItem[];
+}
+
 export function safeActionLabel(action?: string | null): string;
 export function resolveActorAlias(
   addr: string,
   actors?: Record<string, { readonly alias?: string; readonly address?: string }> | null,
 ): string;
 export function buildRedactedSecretLogFields(action?: string | null): RedactedSecretLogFields;
+export function planSandboxProbe(
+  probeId: SandboxProbeId,
+  state: SandboxState,
+  actors: Record<string, { readonly alias: string; readonly address: string }>,
+  options?: { readonly invoiceSeq?: number; readonly nextOpSeq?: number },
+): PlannedProbeResult;
 export function containsSecretShapedValue(value: unknown): boolean;
 export function sanitizeExportableOperations(
   recordedEntries: readonly RecordedSandboxOp[],

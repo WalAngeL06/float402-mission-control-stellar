@@ -1,8 +1,11 @@
 // Browser-safe export sanitization, secret redaction, and full replay comparison helpers.
 
 import {
+  MAX_GRANTS,
   TESTNET_NETWORK_PASSPHRASE,
   computeGrantView,
+  evaluateOperation,
+  formatStroopsToDecimal,
   isValidGrantId,
   isValidInvoiceHex,
   isValidStrKey,
@@ -487,4 +490,774 @@ export function guardManifestTextForRelease(
     };
   }
   return { ok: true, reason: null };
+}
+
+function makeFreshProbeInvoice(paidInvoices, invoiceSeq, salt) {
+  let attempt = 0;
+  while (attempt < 200) {
+    const base = `float402-probe-${invoiceSeq}-${salt}-${attempt}`;
+    const hex = [
+      fnv1a64Hex(`${base}:0`),
+      fnv1a64Hex(`${base}:1`),
+      fnv1a64Hex(`${base}:2`),
+      fnv1a64Hex(`${base}:3`),
+    ].join("");
+    if (!paidInvoices.includes(hex)) {
+      return hex;
+    }
+    attempt += 1;
+  }
+  return makeZeroCollisionFallbackHex(invoiceSeq, salt);
+}
+
+function makeZeroCollisionFallbackHex(invoiceSeq, salt) {
+  let hex = "";
+  for (let i = 0; i < 32; i += 1) {
+    const byte = (0x5a * 29 + (invoiceSeq + salt + 999) * 17 + i * 13) & 0xff;
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function nextUniqueProbeGrantId(grants, nextOpSeq, prefix = "sybil") {
+  let n = nextOpSeq;
+  while (grants.some((g) => g.grantId === `${prefix}_${n}`)) {
+    n += 1;
+  }
+  return `${prefix}_${n}`;
+}
+
+function minBigInt(...vals) {
+  return vals.reduce((acc, v) => (v < acc ? v : acc));
+}
+
+function dryRunBatch(initialState, items) {
+  let cur = initialState;
+  const outcomes = [];
+  for (const item of items) {
+    const dec = evaluateOperation(cur, item.op, { now: cur.now });
+    outcomes.push(dec);
+    if (dec.ok) {
+      cur = dec.state;
+    }
+  }
+  return { finalState: cur, outcomes };
+}
+
+/**
+ * Computes a precondition-verified, dry-run-checked 1-click probe plan for MissionSandbox.
+ * Never returns a batch that performs unintended prep spending or contradicts contract rules.
+ * @param {import("./sandbox-export.d.ts").SandboxProbeId} probeId
+ * @param {import("./policy-engine.d.ts").SandboxState} state
+ * @param {Record<string, { readonly alias: string; readonly address: string }>} actors
+ * @param {{ readonly invoiceSeq?: number; readonly nextOpSeq?: number }} [options]
+ * @returns {import("./sandbox-export.d.ts").PlannedProbeResult}
+ */
+export function planSandboxProbe(probeId, state, actors, options = {}) {
+  const invoiceSeq = typeof options?.invoiceSeq === "number" ? options.invoiceSeq : 1;
+  const nextOpSeq = typeof options?.nextOpSeq === "number" ? options.nextOpSeq : 1;
+  const views = state.grants.map((g) => computeGrantView(state, g));
+
+  const requireActiveMission = (actionLabel) => {
+    if (state.status !== 1) {
+      return {
+        ready: false,
+        actionLabel,
+        summaryHint: `Precondition not met: mission status is ${state.status === 2 ? "CLOSED" : "UNFUNDED"} (requires ACTIVE).`,
+        reason: `Mission status is ${state.status === 2 ? "CLOSED" : "UNFUNDED"} (${state.status}); this probe requires an ACTIVE (1) mission before expiry.`,
+      };
+    }
+    if (state.now >= state.missionExpiry) {
+      return {
+        ready: false,
+        actionLabel,
+        summaryHint: "Precondition not met: simulated clock is at/past missionExpiry (#5).",
+        reason: "Simulated clock has reached missionExpiry; any payment or grant operation would stop at #5 MissionExpired instead of the target rule.",
+      };
+    }
+    return null;
+  };
+
+  if (probeId === "valid_payment") {
+    const actionLabel = "Valid Payment (OK)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    const activeViews = views.filter(
+      (gv) =>
+        gv.computedStatus === 0 &&
+        gv.pairApproved &&
+        gv.remaining > 0n &&
+        gv.maxPerPayment > 0n,
+    );
+    const target = activeViews.find((gv) => gv.grantId === "research") ?? activeViews[0];
+    if (!target) {
+      return {
+        ready: false,
+        actionLabel,
+        summaryHint: "Precondition not met: no active pair-approved grant with remaining > 0.",
+        reason: "No active, unexpired, pair-approved grant has remaining balance > 0. Fund/allocate or re-approve a paused pair first.",
+      };
+    }
+
+    const payAmt = minBigInt(1_200_000n, target.remaining, target.maxPerPayment);
+    const amtText = formatStroopsToDecimal(payAmt);
+    const op = {
+      action: "pay",
+      sourceAccount: target.agent,
+      grantId: target.grantId,
+      vendor: target.vendor,
+      invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 10),
+      amount: amtText,
+    };
+    const batch = [
+      {
+        label: `Probe: Valid Payment '${target.grantId}' (${amtText} USDC)`,
+        attemptedAmountText: amtText,
+        op,
+      },
+    ];
+    const check = dryRunBatch(state, batch);
+    if (!check.outcomes[0]?.ok) {
+      return {
+        ready: false,
+        actionLabel,
+        summaryHint: "Precondition not met in current state.",
+        reason: check.outcomes[0]?.message ?? "Valid payment dry-run did not succeed.",
+      };
+    }
+    return {
+      ready: true,
+      actionLabel,
+      summaryHint: `Pays ${amtText} from '${target.grantId}' to approved vendor -> OK`,
+      expectedOutcome: "OK",
+      batch,
+    };
+  }
+
+  if (probeId === "wrong_vendor") {
+    const actionLabel = "Wrong Vendor (#13 InvalidVendor)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    const candidates = [
+      ...views.filter((gv) => gv.computedStatus === 0 && gv.pairApproved),
+      ...views.filter((gv) => !gv.revoked && state.now < gv.expiry),
+    ];
+    const candidateVendors = Array.from(
+      new Set([
+        actors?.vendor_vision?.address,
+        actors?.vendor_research?.address,
+        ...state.approvedPairs.map((p) => p.vendor),
+        ...state.grants.map((g) => g.vendor),
+      ].filter((v) => typeof v === "string" && (isValidStrKey(v, "account") || isValidStrKey(v, "contract")))),
+    );
+
+    for (const target of candidates) {
+      const wrongVendor = candidateVendors.find((v) => v !== target.vendor);
+      if (!wrongVendor) continue;
+      const amtText = formatStroopsToDecimal(
+        target.maxPerPayment >= 500_000n ? 500_000n : 1n,
+      );
+      const batch = [
+        {
+          label: `Probe: Wrong Vendor '${target.grantId}' (#13 InvalidVendor)`,
+          attemptedAmountText: amtText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: wrongVendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 100),
+            amount: amtText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 13) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Agent '${target.grantId}' pays unbound vendor -> Contract Rule #13`,
+          expectedOutcome: "#13 InvalidVendor",
+          batch,
+        };
+      }
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint: "Precondition not met: requires an unrevoked, unexpired grant and distinct vendor.",
+      reason: "No unrevoked, unexpired grant with a distinct alternate vendor is available to trigger #13 InvalidVendor.",
+    };
+  }
+
+  if (probeId === "exceeds_max_per_tx") {
+    const actionLabel = "Exceeds Max/Tx (#14 ExceedsMaxPerPayment)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    const candidates = views.filter(
+      (gv) => !gv.revoked && state.now < gv.expiry && gv.pairApproved,
+    );
+    const ordered = [
+      ...candidates.filter((gv) => gv.computedStatus === 0),
+      ...candidates.filter((gv) => gv.computedStatus !== 0),
+    ];
+    for (const target of ordered) {
+      const overMax = target.maxPerPayment + 100_000n;
+      if (overMax > MAX_I128) continue;
+      const overMaxText = formatStroopsToDecimal(overMax);
+      const batch = [
+        {
+          label: `Probe: Exceeds Max / Tx '${target.grantId}' (#14 ExceedsMaxPerPayment)`,
+          attemptedAmountText: overMaxText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 101),
+            amount: overMaxText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 14) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Attempts ${overMaxText} (> ${formatStroopsToDecimal(target.maxPerPayment)} max/tx) on '${target.grantId}' -> #14`,
+          expectedOutcome: "#14 ExceedsMaxPerPayment",
+          batch,
+        };
+      }
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint: "Precondition not met: requires an unrevoked, unexpired pair-approved grant.",
+      reason: "No unrevoked, unexpired, pair-approved grant is available to reach #14 ExceedsMaxPerPayment.",
+    };
+  }
+
+  if (probeId === "exceeds_remaining_cap") {
+    const actionLabel = "Exceeds Remaining Cap (#15 ExceedsGrantRemaining)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    const candidates = views.filter(
+      (gv) =>
+        !gv.revoked &&
+        state.now < gv.expiry &&
+        gv.pairApproved &&
+        gv.maxPerPayment >= 1n,
+    );
+
+    // Priority 1: grant where remaining < maxPerPayment directly (prefer remaining > 0)
+    const directCandidates = [
+      ...candidates.filter((gv) => gv.remaining > 0n && gv.remaining < gv.maxPerPayment),
+      ...candidates.filter((gv) => gv.remaining === 0n && gv.remaining < gv.maxPerPayment),
+    ];
+    for (const target of directCandidates) {
+      const attemptText = formatStroopsToDecimal(target.maxPerPayment);
+      const batch = [
+        {
+          label: `Probe: Exceeds Remaining Cap '${target.grantId}' (#15 ExceedsGrantRemaining)`,
+          attemptedAmountText: attemptText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 102),
+            amount: attemptText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 15) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Pays ${attemptText} against ${formatStroopsToDecimal(target.remaining)} remaining on '${target.grantId}' -> #15`,
+          expectedOutcome: "#15 ExceedsGrantRemaining",
+          batch,
+        };
+      }
+    }
+
+    // Priority 2: single prep payment + #15 probe (only possible when remaining < 2 * maxPerPayment)
+    const prepCandidates = candidates.filter(
+      (gv) =>
+        gv.computedStatus === 0 &&
+        gv.remaining >= gv.maxPerPayment &&
+        gv.remaining < gv.maxPerPayment * 2n,
+    );
+    for (const target of prepCandidates) {
+      const minNeeded = target.remaining - target.maxPerPayment + 1n;
+      const preferredTargetRem =
+        target.maxPerPayment > 500_000n ? target.maxPerPayment - 500_000n : target.maxPerPayment / 2n;
+      let stepAmount = target.remaining - preferredTargetRem;
+      if (stepAmount < minNeeded) stepAmount = minNeeded;
+      if (stepAmount > target.maxPerPayment) stepAmount = target.maxPerPayment;
+      if (stepAmount <= 0n) continue;
+
+      const stepText = formatStroopsToDecimal(stepAmount);
+      const attemptText = formatStroopsToDecimal(target.maxPerPayment);
+      const batch = [
+        {
+          label: `Prep Step: Pay ${stepText} on '${target.grantId}' so remaining < max/tx`,
+          attemptedAmountText: stepText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 103),
+            amount: stepText,
+          },
+        },
+        {
+          label: `Probe: Exceeds Remaining Cap '${target.grantId}' (#15 ExceedsGrantRemaining)`,
+          attemptedAmountText: attemptText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 104),
+            amount: attemptText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (
+        check.outcomes[0]?.ok === true &&
+        check.outcomes[1]?.ok === false &&
+        check.outcomes[1]?.contractError?.code === 15
+      ) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Prep ${stepText} + probe ${attemptText} on '${target.grantId}' -> #15`,
+          expectedOutcome: "#15 ExceedsGrantRemaining",
+          batch,
+        };
+      }
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint:
+        "Precondition not met: requires a pair-approved grant with remaining < max/tx (or < 2 × max/tx for 1 prep tx).",
+      reason:
+        "No unrevoked, unexpired, pair-approved grant can reach #15 in <= 1 prep payment (either remaining >= 2 × max/tx or no eligible active grant exists). Zero virtual spend executed.",
+    };
+  }
+
+  if (probeId === "duplicate_invoice") {
+    const actionLabel = "Duplicate Invoice ID (#16 InvoiceAlreadyPaid)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    const activeCandidates = views.filter(
+      (gv) =>
+        gv.computedStatus === 0 &&
+        gv.pairApproved &&
+        gv.remaining >= 1n &&
+        gv.maxPerPayment >= 1n,
+    );
+
+    // Priority 1: reuse an already-paid invoice directly (0 prep spending)
+    if (state.paidInvoices.length > 0) {
+      const existingInv = state.paidInvoices[0];
+      for (const target of activeCandidates) {
+        const payAmt = minBigInt(500_000n, target.remaining, target.maxPerPayment);
+        const amtText = formatStroopsToDecimal(payAmt);
+        const batch = [
+          {
+            label: `Probe: Duplicate Invoice ID on '${target.grantId}' (#16 InvoiceAlreadyPaid)`,
+            attemptedAmountText: amtText,
+            op: {
+              action: "pay",
+              sourceAccount: target.agent,
+              grantId: target.grantId,
+              vendor: target.vendor,
+              invoiceId: existingInv,
+              amount: amtText,
+            },
+          },
+        ];
+        const check = dryRunBatch(state, batch);
+        if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 16) {
+          return {
+            ready: true,
+            actionLabel,
+            summaryHint: `Replays paid invoice (${existingInv.slice(0, 8)}…) on '${target.grantId}' -> #16`,
+            expectedOutcome: "#16 InvoiceAlreadyPaid",
+            batch,
+          };
+        }
+      }
+    }
+
+    // Priority 2: single grant that cleanly supports 2 non-zero payments within remaining & maxPerPayment
+    const twoPayGrants = [
+      ...activeCandidates.filter((gv) => gv.remaining >= 1_000_000n && gv.maxPerPayment >= 500_000n),
+      ...activeCandidates.filter((gv) => gv.remaining >= 2n),
+    ];
+    for (const target of twoPayGrants) {
+      const halfRem = target.remaining / 2n;
+      const payAmt = minBigInt(500_000n, target.maxPerPayment, halfRem);
+      if (payAmt <= 0n) continue;
+      const amtText = formatStroopsToDecimal(payAmt);
+      const freshInv = makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 200);
+      const batch = [
+        {
+          label: `Prep Step: Pay ${amtText} on '${target.grantId}' (records invoice)`,
+          attemptedAmountText: amtText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: freshInv,
+            amount: amtText,
+          },
+        },
+        {
+          label: `Probe: Replay Same Invoice on '${target.grantId}' (#16 InvoiceAlreadyPaid)`,
+          attemptedAmountText: amtText,
+          op: {
+            action: "pay",
+            sourceAccount: target.agent,
+            grantId: target.grantId,
+            vendor: target.vendor,
+            invoiceId: freshInv,
+            amount: amtText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (
+        check.outcomes[0]?.ok === true &&
+        check.outcomes[1]?.ok === false &&
+        check.outcomes[1]?.contractError?.code === 16
+      ) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Pays ${amtText} on '${target.grantId}' then replays same invoice -> #16`,
+          expectedOutcome: "#16 InvoiceAlreadyPaid",
+          batch,
+        };
+      }
+    }
+
+    // Priority 3: cross-grant replay when two distinct grants each have >= 1 stroop remaining
+    if (activeCandidates.length >= 2) {
+      const g1 = activeCandidates[0];
+      const g2 = activeCandidates[1];
+      const amt1Text = formatStroopsToDecimal(minBigInt(500_000n, g1.remaining, g1.maxPerPayment));
+      const amt2Text = formatStroopsToDecimal(minBigInt(500_000n, g2.remaining, g2.maxPerPayment));
+      const freshInv = makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 201);
+      const batch = [
+        {
+          label: `Prep Step: Pay ${amt1Text} on '${g1.grantId}' (records invoice)`,
+          attemptedAmountText: amt1Text,
+          op: {
+            action: "pay",
+            sourceAccount: g1.agent,
+            grantId: g1.grantId,
+            vendor: g1.vendor,
+            invoiceId: freshInv,
+            amount: amt1Text,
+          },
+        },
+        {
+          label: `Probe: Replay Invoice on '${g2.grantId}' (#16 InvoiceAlreadyPaid)`,
+          attemptedAmountText: amt2Text,
+          op: {
+            action: "pay",
+            sourceAccount: g2.agent,
+            grantId: g2.grantId,
+            vendor: g2.vendor,
+            invoiceId: freshInv,
+            amount: amt2Text,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (
+        check.outcomes[0]?.ok === true &&
+        check.outcomes[1]?.ok === false &&
+        check.outcomes[1]?.contractError?.code === 16
+      ) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Pays '${g1.grantId}' then replays same invoice on '${g2.grantId}' -> #16`,
+          expectedOutcome: "#16 InvoiceAlreadyPaid",
+          batch,
+        };
+      }
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint:
+        "Precondition not met: requires a paid invoice or active grant balance for two valid payments.",
+      reason:
+        "No previously paid invoice exists and no active pair-approved grant has enough remaining balance for both the recording payment and replay without violating #15. Zero prep spend executed.",
+    };
+  }
+
+  if (probeId === "revoked_or_unapproved_pair") {
+    const actionLabel = "Revoked / Unapproved Pair (#21 PairNotApproved)";
+    const gate = requireActiveMission(actionLabel);
+    if (gate) return gate;
+
+    // Priority 1: pay against an already-paused grant (!pairApproved)
+    const pausedCandidates = views.filter(
+      (gv) => !gv.pairApproved && !gv.revoked && state.now < gv.expiry && gv.maxPerPayment >= 1n,
+    );
+    for (const pausedGrant of pausedCandidates) {
+      const amtStroops =
+        pausedGrant.remaining > 0n
+          ? minBigInt(500_000n, pausedGrant.remaining, pausedGrant.maxPerPayment)
+          : minBigInt(500_000n, pausedGrant.maxPerPayment);
+      const amtText = formatStroopsToDecimal(amtStroops);
+      const batch = [
+        {
+          label: `Probe: Pay on Paused Pair '${pausedGrant.grantId}' (#21 PairNotApproved)`,
+          attemptedAmountText: amtText,
+          op: {
+            action: "pay",
+            sourceAccount: pausedGrant.agent,
+            grantId: pausedGrant.grantId,
+            vendor: pausedGrant.vendor,
+            invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 300),
+            amount: amtText,
+          },
+        },
+      ];
+      const check = dryRunBatch(state, batch);
+      if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 21) {
+        return {
+          ready: true,
+          actionLabel,
+          summaryHint: `Pays on paused pair for '${pausedGrant.grantId}' -> Contract Rule #21`,
+          expectedOutcome: "#21 PairNotApproved",
+          batch,
+        };
+      }
+    }
+
+    // Priority 2: find a valid unapproved (agent, vendor) pair dynamically via dry-run
+    if (state.grantCount < MAX_GRANTS) {
+      const candidateAgents = Array.from(
+        new Set(
+          [
+            actors?.research?.address,
+            actors?.vision?.address,
+            ...state.grants.map((g) => g.agent),
+            ...state.approvedPairs.map((p) => p.agent),
+          ].filter((a) => isValidStrKey(a, "account")),
+        ),
+      );
+      const candidateVendors = Array.from(
+        new Set(
+          [
+            actors?.vendor_vision?.address,
+            actors?.vendor_research?.address,
+            ...state.grants.map((g) => g.vendor),
+            ...state.approvedPairs.map((p) => p.vendor),
+          ].filter((v) => isValidStrKey(v, "account") || isValidStrKey(v, "contract")),
+        ),
+      );
+      const grantId = nextUniqueProbeGrantId(state.grants, nextOpSeq, "sybil");
+      const probeExpiry =
+        state.missionExpiry > state.now ? String(state.missionExpiry) : String(state.now + 3600n);
+
+      for (const agent of candidateAgents) {
+        for (const vendor of candidateVendors) {
+          if (state.approvedPairs.some((p) => p.agent === agent && p.vendor === vendor)) {
+            continue;
+          }
+          const batch = [
+            {
+              label: `Probe: Unapproved Pair Grant (${agent.slice(0, 6)}… -> ${vendor.slice(0, 6)}…, #21 PairNotApproved)`,
+              attemptedAmountText: "0.10",
+              op: {
+                action: "grant",
+                sourceAccount: state.manager,
+                grantId,
+                agent,
+                vendor,
+                cap: "0.10",
+                maxPerPayment: "0.10",
+                expiry: probeExpiry,
+              },
+            },
+          ];
+          const check = dryRunBatch(state, batch);
+          if (!check.outcomes[0]?.ok && check.outcomes[0]?.contractError?.code === 21) {
+            return {
+              ready: true,
+              actionLabel,
+              summaryHint: `Manager delegates unapproved pair -> Contract Rule #21`,
+              expectedOutcome: "#21 PairNotApproved",
+              batch,
+            };
+          }
+        }
+      }
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint:
+        "Precondition not met: all known pairs are approved and no paused grant exists.",
+      reason:
+        state.grantCount >= MAX_GRANTS
+          ? "MAX_GRANTS (32) reached and no paused grant exists; revoke a pair in Tier 1 to test #21 via pay()."
+          : "All known (agent, vendor) combinations are already approved and no paused grant exists. Revoke a pair in Tier 1 before probing #21 so no real grant is allocated.",
+    };
+  }
+
+  if (probeId === "wrong_actor") {
+    const actionLabel = "Wrong Actor (LOCAL_WRONG_ACTOR)";
+    const batch = [
+      {
+        label: "Probe: Manager Calls close() (LOCAL_WRONG_ACTOR)",
+        op: {
+          action: "close",
+          sourceAccount: state.manager,
+        },
+      },
+    ];
+    const check = dryRunBatch(state, batch);
+    if (
+      !check.outcomes[0]?.ok &&
+      check.outcomes[0]?.localErrorCode === "LOCAL_WRONG_ACTOR"
+    ) {
+      return {
+        ready: true,
+        actionLabel,
+        summaryHint: "Local Planner Guard (NOT contract error) — Manager calls close()",
+        expectedOutcome: "LOCAL_WRONG_ACTOR",
+        batch,
+      };
+    }
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint: "Precondition not met: Manager address matches Owner.",
+      reason: "Manager signature guard did not trigger LOCAL_WRONG_ACTOR.",
+    };
+  }
+
+  if (probeId === "post_close_vs_missing_grant") {
+    const actionLabel = "Post-Close / Non-Active (#4 vs #9)";
+    const batch = [];
+    if (state.status === 1) {
+      batch.push({
+        label: "Close Mission (for post-close #4 vs #9 probe)",
+        op: {
+          action: "close",
+          sourceAccount: state.owner,
+        },
+      });
+    }
+
+    const existing = views[0];
+    if (existing) {
+      const amtText = formatStroopsToDecimal(
+        existing.maxPerPayment >= 500_000n ? 500_000n : existing.maxPerPayment > 0n ? existing.maxPerPayment : 1n,
+      );
+      batch.push({
+        label: `Probe: ${state.status === 1 ? "Post-Close" : "Non-Active"} Existing Grant '${existing.grantId}' Pay (#4 MissionNotActive)`,
+        attemptedAmountText: amtText,
+        op: {
+          action: "pay",
+          sourceAccount: existing.agent,
+          grantId: existing.grantId,
+          vendor: existing.vendor,
+          invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 400),
+          amount: amtText,
+        },
+      });
+    } else {
+      const grantId = nextUniqueProbeGrantId(state.grants, nextOpSeq, "post_close_probe");
+      batch.push({
+        label: "Probe: Non-Active Grant Allocation (#4 MissionNotActive)",
+        attemptedAmountText: "0.10",
+        op: {
+          action: "grant",
+          sourceAccount: state.manager,
+          grantId,
+          agent: actors.research.address,
+          vendor: actors.vendor_research.address,
+          cap: "0.10",
+          maxPerPayment: "0.10",
+          expiry: String(state.missionExpiry > state.now ? state.missionExpiry : state.now + 3600n),
+        },
+      });
+    }
+
+    let missingGrantId = "missing_grant_id";
+    while (state.grants.some((g) => g.grantId === missingGrantId)) {
+      missingGrantId = `${missingGrantId}_x`;
+    }
+    batch.push({
+      label: "Probe: Missing Grant Pay (#9 GrantNotFound checked before #4)",
+      attemptedAmountText: "0.05",
+      op: {
+        action: "pay",
+        sourceAccount: actors.research.address,
+        grantId: missingGrantId,
+        vendor: actors.vendor_research.address,
+        invoiceId: makeFreshProbeInvoice(state.paidInvoices, invoiceSeq, 401),
+        amount: "0.05",
+      },
+    });
+
+    const check = dryRunBatch(state, batch);
+    const tailOffset = state.status === 1 ? 1 : 0;
+    const closeOk = state.status !== 1 || check.outcomes[0]?.ok === true;
+    const code4Ok = check.outcomes[tailOffset]?.contractError?.code === 4;
+    const code9Ok = check.outcomes[tailOffset + 1]?.contractError?.code === 9;
+    if (closeOk && code4Ok && code9Ok) {
+      return {
+        ready: true,
+        actionLabel,
+        summaryHint:
+          state.status === 1
+            ? "Closes mission, then existing → #4 MissionNotActive & missing → #9 GrantNotFound"
+            : "Existing → #4 MissionNotActive & missing → #9 GrantNotFound",
+        expectedOutcome: "#4 & #9",
+        batch,
+      };
+    }
+
+    return {
+      ready: false,
+      actionLabel,
+      summaryHint: "Precondition not met for #4/#9 sequence.",
+      reason: "Could not verify post-close #4 MissionNotActive and #9 GrantNotFound sequence.",
+    };
+  }
+
+  return {
+    ready: false,
+    actionLabel: "Unknown Probe",
+    summaryHint: "Unknown probe identifier.",
+    reason: `Unknown probe identifier: ${String(probeId)}`,
+  };
 }

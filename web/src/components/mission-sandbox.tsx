@@ -25,11 +25,13 @@ import {
   compareSandboxAndReplayStates,
   containsSecretShapedValue,
   guardManifestTextForRelease,
+  planSandboxProbe,
   resolveActorAlias,
   sanitizeExportableOperations,
 } from "@/lib/sandbox/sandbox-export";
-import type { RecordedSandboxOp } from "@/lib/sandbox/sandbox-export";
+import type { RecordedSandboxOp, SandboxProbeId } from "@/lib/sandbox/sandbox-export";
 import { AppTopbar } from "@/components/brand";
+import PolicyComparePanel from "@/components/policy-compare-panel";
 import s from "@/app/sandbox/sandbox.module.css";
 
 export type SandboxActorSummary = {
@@ -996,355 +998,87 @@ export default function MissionSandbox(props: MissionSandboxProps) {
     }
   }, [fundAmount]);
 
-  // 1-Click Probe Handlers
-  const probeValidPayment = () => {
-    const activeView =
-      grantViews.find((gv) => gv.grantId === "research" && gv.computedStatus === 0 && gv.pairApproved) ??
-      grantViews.find((gv) => gv.computedStatus === 0 && gv.pairApproved && gv.remaining > 0n) ??
-      grantViews[0];
-
-    const grantId = activeView ? activeView.grantId : "research";
-    const sourceAccount = activeView ? activeView.agent : props.actors.research.address;
-    const vendor = activeView ? activeView.vendor : props.actors.vendor_research.address;
-    const invoiceId = makeDeterministicInvoiceHex(session.invoiceSeq);
-
-    applyOperationsBatch([
-      {
-        label: "Probe: Valid Payment (0.12 USDC)",
-        attemptedAmountText: "0.12",
-        op: {
-          action: "pay",
-          sourceAccount,
-          grantId,
-          vendor,
-          invoiceId,
-          amount: "0.12",
-        },
-      },
-    ]);
-  };
-
-  const probeWrongVendor = () => {
-    const target =
-      grantViews.find((gv) => gv.computedStatus === 0 && gv.pairApproved) ??
-      grantViews[0];
-    const grantId = target ? target.grantId : "research";
-    const sourceAccount = target ? target.agent : props.actors.research.address;
-    const wrongVendor =
-      target && target.vendor === props.actors.vendor_vision.address
-        ? props.actors.vendor_research.address
-        : props.actors.vendor_vision.address;
-    const invoiceId = makeDeterministicInvoiceHex(session.invoiceSeq + 100);
-
-    applyOperationsBatch([
-      {
-        label: "Probe: Wrong Vendor (#13 InvalidVendor)",
-        attemptedAmountText: "0.05",
-        op: {
-          action: "pay",
-          sourceAccount,
-          grantId,
-          vendor: wrongVendor,
-          invoiceId,
-          amount: "0.05",
-        },
-      },
-    ]);
-  };
-
-  const probeExceedsMaxPerTx = () => {
-    const target =
-      grantViews.find((gv) => gv.computedStatus === 0 && gv.pairApproved) ??
-      grantViews[0];
-    const grantId = target ? target.grantId : "research";
-    const sourceAccount = target ? target.agent : props.actors.research.address;
-    const vendor = target ? target.vendor : props.actors.vendor_research.address;
-    const overMax = target ? target.maxPerPayment + 100_000n : 2_100_000n;
-    const overMaxDecimal = formatStroopsToDecimal(overMax);
-    const invoiceId = makeDeterministicInvoiceHex(session.invoiceSeq + 101);
-
-    applyOperationsBatch([
-      {
-        label: "Probe: Exceeds Max / Tx (#14 ExceedsMaxPerPayment)",
-        attemptedAmountText: overMaxDecimal,
-        op: {
-          action: "pay",
-          sourceAccount,
-          grantId,
-          vendor,
-          invoiceId,
-          amount: overMaxDecimal,
-        },
-      },
-    ]);
-  };
-
-  const probeExceedsRemainingCap = () => {
-    const alreadyTight = grantViews.find(
-      (gv) =>
-        gv.computedStatus === 0 &&
-        gv.pairApproved &&
-        gv.remaining > 0n &&
-        gv.remaining < gv.maxPerPayment,
-    );
-    if (alreadyTight) {
-      const attempt = formatStroopsToDecimal(alreadyTight.maxPerPayment);
-      applyOperationsBatch([
+  const probePlans = useMemo(
+    () => ({
+      valid_payment: planSandboxProbe("valid_payment", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      wrong_vendor: planSandboxProbe("wrong_vendor", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      exceeds_max_per_tx: planSandboxProbe("exceeds_max_per_tx", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      exceeds_remaining_cap: planSandboxProbe("exceeds_remaining_cap", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      duplicate_invoice: planSandboxProbe("duplicate_invoice", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      revoked_or_unapproved_pair: planSandboxProbe(
+        "revoked_or_unapproved_pair",
+        state,
+        props.actors,
         {
-          label: "Probe: Exceeds Remaining Cap (#15 ExceedsGrantRemaining)",
-          attemptedAmountText: attempt,
-          op: {
-            action: "pay",
-            sourceAccount: alreadyTight.agent,
-            grantId: alreadyTight.grantId,
-            vendor: alreadyTight.vendor,
-            invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 102),
-            amount: attempt,
-          },
+          invoiceSeq: session.invoiceSeq,
+          nextOpSeq: session.nextOpSeq,
         },
-      ]);
-      return;
-    }
-
-    const prepCandidate = grantViews.find(
-      (gv) =>
-        gv.computedStatus === 0 &&
-        gv.pairApproved &&
-        gv.remaining >= gv.maxPerPayment &&
-        gv.maxPerPayment > 100_000n,
-    );
-    if (prepCandidate) {
-      const targetRemaining = prepCandidate.maxPerPayment - 500_000n > 0n
-        ? prepCandidate.maxPerPayment - 500_000n
-        : prepCandidate.maxPerPayment / 2n;
-      const neededSpend = prepCandidate.remaining - targetRemaining;
-      const stepAmount =
-        neededSpend <= prepCandidate.maxPerPayment ? neededSpend : prepCandidate.maxPerPayment;
-      const stepDecimal = formatStroopsToDecimal(stepAmount);
-      const attemptDecimal = formatStroopsToDecimal(prepCandidate.maxPerPayment);
-
-      const batch: Array<{
-        op: RawOperationInput;
-        label: string;
-        attemptedAmountText?: string | null;
-      }> = [];
-
-      if (stepAmount > 0n) {
-        batch.push({
-          label: `Prep Step: Pay ${stepDecimal} so remaining < max/tx`,
-          attemptedAmountText: stepDecimal,
-          op: {
-            action: "pay",
-            sourceAccount: prepCandidate.agent,
-            grantId: prepCandidate.grantId,
-            vendor: prepCandidate.vendor,
-            invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 103),
-            amount: stepDecimal,
-          },
-        });
-      }
-      if (prepCandidate.remaining - stepAmount < prepCandidate.maxPerPayment) {
-        batch.push({
-          label: "Probe: Exceeds Remaining Cap (#15 ExceedsGrantRemaining)",
-          attemptedAmountText: attemptDecimal,
-          op: {
-            action: "pay",
-            sourceAccount: prepCandidate.agent,
-            grantId: prepCandidate.grantId,
-            vendor: prepCandidate.vendor,
-            invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 104),
-            amount: attemptDecimal,
-          },
-        });
-      }
-      applyOperationsBatch(batch);
-      return;
-    }
-
-    const fallback = grantViews[0];
-    applyOperationsBatch([
-      {
-        label: "Probe: Exceeds Remaining Cap (#15 ExceedsGrantRemaining)",
-        attemptedAmountText: "0.25",
-        op: {
-          action: "pay",
-          sourceAccount: fallback ? fallback.agent : props.actors.vision.address,
-          grantId: fallback ? fallback.grantId : "vision",
-          vendor: fallback ? fallback.vendor : props.actors.vendor_vision.address,
-          invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 105),
-          amount: "0.25",
-        },
-      },
-    ]);
-  };
-
-  const probeDuplicateInvoice = () => {
-    const activeTarget =
-      grantViews.find((gv) => gv.computedStatus === 0 && gv.pairApproved && gv.remaining >= 500_000n) ??
-      grantViews[0];
-    const grantId = activeTarget ? activeTarget.grantId : "research";
-    const sourceAccount = activeTarget ? activeTarget.agent : props.actors.research.address;
-    const vendor = activeTarget ? activeTarget.vendor : props.actors.vendor_research.address;
-
-    if (state.paidInvoices.length > 0) {
-      applyOperationsBatch([
+      ),
+      wrong_actor: planSandboxProbe("wrong_actor", state, props.actors, {
+        invoiceSeq: session.invoiceSeq,
+        nextOpSeq: session.nextOpSeq,
+      }),
+      post_close_vs_missing_grant: planSandboxProbe(
+        "post_close_vs_missing_grant",
+        state,
+        props.actors,
         {
-          label: "Probe: Duplicate Invoice ID (#16 InvoiceAlreadyPaid)",
-          attemptedAmountText: "0.05",
-          op: {
-            action: "pay",
-            sourceAccount,
-            grantId,
-            vendor,
-            invoiceId: state.paidInvoices[0],
-            amount: "0.05",
-          },
+          invoiceSeq: session.invoiceSeq,
+          nextOpSeq: session.nextOpSeq,
         },
-      ]);
-      return;
-    }
+      ),
+    }),
+    [props.actors, session.invoiceSeq, session.nextOpSeq, state],
+  );
 
-    const freshInv = makeDeterministicInvoiceHex(session.invoiceSeq + 200);
-    applyOperationsBatch([
-      {
-        label: "Prep Step: Pay 0.05 USDC (records invoice)",
-        attemptedAmountText: "0.05",
-        op: {
-          action: "pay",
-          sourceAccount,
-          grantId,
-          vendor,
-          invoiceId: freshInv,
-          amount: "0.05",
-        },
-      },
-      {
-        label: "Probe: Replay Same Invoice (#16 InvoiceAlreadyPaid)",
-        attemptedAmountText: "0.05",
-        op: {
-          action: "pay",
-          sourceAccount,
-          grantId,
-          vendor,
-          invoiceId: freshInv,
-          amount: "0.05",
-        },
-      },
-    ]);
-  };
-
-  const probeRevokedPair = () => {
-    const pausedGrant = grantViews.find((gv) => !gv.pairApproved && gv.computedStatus === 0);
-    if (pausedGrant) {
-      applyOperationsBatch([
-        {
-          label: "Probe: Pay on Revoked Pair (#21 PairNotApproved)",
-          attemptedAmountText: "0.05",
-          op: {
-            action: "pay",
-            sourceAccount: pausedGrant.agent,
-            grantId: pausedGrant.grantId,
-            vendor: pausedGrant.vendor,
-            invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 300),
-            amount: "0.05",
-          },
-        },
-      ]);
-      return;
-    }
-
-    applyOperationsBatch([
-      {
-        label: "Probe: Unapproved Pair Grant (#21 PairNotApproved)",
-        attemptedAmountText: "0.10",
-        op: {
-          action: "grant",
-          sourceAccount: state.manager,
-          grantId: `sybil_${session.nextOpSeq}`,
-          agent: props.actors.research.address,
-          vendor: props.actors.vendor_vision.address,
-          cap: "0.10",
-          maxPerPayment: "0.10",
-          expiry: String(state.missionExpiry),
-        },
-      },
-    ]);
-  };
-
-  const probeWrongActor = () => {
-    applyOperationsBatch([
-      {
-        label: "Probe: Manager Calls close() (LOCAL_WRONG_ACTOR)",
-        op: {
-          action: "close",
-          sourceAccount: state.manager,
-        },
-      },
-    ]);
-  };
-
-  const probePostCloseVsMissingGrant = () => {
-    const existing = grantViews[0];
-    const batch: Array<{
-      op: RawOperationInput;
-      label: string;
-      attemptedAmountText?: string | null;
-    }> = [];
-
-    if (state.status === 1) {
-      batch.push({
-        label: "Close Mission (for post-close #4 vs #9 probe)",
-        op: {
-          action: "close",
-          sourceAccount: state.owner,
-        },
-      });
-    }
-
-    if (existing) {
-      batch.push({
-        label: "Probe: Post-Close Existing Grant Pay (#4 MissionNotActive)",
-        attemptedAmountText: "0.05",
-        op: {
-          action: "pay",
-          sourceAccount: existing.agent,
-          grantId: existing.grantId,
-          vendor: existing.vendor,
-          invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 400),
-          amount: "0.05",
-        },
-      });
-    } else {
-      batch.push({
-        label: "Probe: Non-Active Grant Allocation (#4 MissionNotActive)",
-        attemptedAmountText: "0.10",
-        op: {
-          action: "grant",
-          sourceAccount: state.manager,
-          grantId: "post_close_probe",
-          agent: props.actors.research.address,
-          vendor: props.actors.vendor_research.address,
-          cap: "0.10",
-          maxPerPayment: "0.10",
-          expiry: String(state.missionExpiry),
-        },
-      });
-    }
-
-    batch.push({
-      label: "Probe: Missing Grant Pay (#9 GrantNotFound checked before #4)",
-      attemptedAmountText: "0.05",
-      op: {
-        action: "pay",
-        sourceAccount: props.actors.research.address,
-        grantId: "missing_grant_id",
-        vendor: props.actors.vendor_research.address,
-        invoiceId: makeDeterministicInvoiceHex(session.invoiceSeq + 401),
-        amount: "0.05",
-      },
+  const recordPreconditionNotice = (actionLabel: string, reason: string) => {
+    setSession((prev) => {
+      const noticeEntry: DecisionLogEntry = {
+        id: prev.nextLogId,
+        step: prev.nextLogId - 1,
+        outcome: "local_planner",
+        badgeText: "PRECONDITION NOT MET",
+        actionLabel,
+        actorLabel: "Local Sandbox Probe Planner",
+        sourceAccountLabel: shortAddr(prev.state.contractId),
+        message: reason,
+        affectedSummary: `0.00 ${props.assetSymbol} moved — state unchanged (no prep spend executed)`,
+        postCloseRefundSummary: null,
+        timestampUtc: formatEpochUtc(prev.state.now),
+      };
+      return {
+        ...prev,
+        logs: [noticeEntry, ...prev.logs],
+        nextLogId: prev.nextLogId + 1,
+      };
     });
+  };
 
-    applyOperationsBatch(batch);
+  const runPlannedProbe = (probeId: SandboxProbeId) => {
+    const plan = probePlans[probeId];
+    if (!plan.ready || !plan.batch || plan.batch.length === 0) {
+      recordPreconditionNotice(
+        plan.actionLabel,
+        plan.reason ?? "Precondition not met in current mission state.",
+      );
+      return;
+    }
+    applyOperationsBatch(plan.batch.map((item) => ({ ...item })));
   };
 
   // Filtered Decision Logs
@@ -1778,87 +1512,83 @@ export default function MissionSandbox(props: MissionSandboxProps) {
         <div className={s.probeGrid}>
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnOk}`}
-            onClick={probeValidPayment}
+            data-probe-id="valid_payment"
+            className={`${s.probeBtn} ${probePlans.valid_payment.ready ? s.probeBtnOk : ""}`}
+            onClick={() => runPlannedProbe("valid_payment")}
           >
-            <span className={s.probeTitle}>Valid Payment (0.12 {props.assetSymbol})</span>
-            <span className={s.probeSub}>
-              Pays bound vendor with fresh 64-hex invoice → OK
-            </span>
+            <span className={s.probeTitle}>Valid Payment ({props.assetSymbol})</span>
+            <span className={s.probeSub}>{probePlans.valid_payment.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probeWrongVendor}
+            data-probe-id="wrong_vendor"
+            className={`${s.probeBtn} ${probePlans.wrong_vendor.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("wrong_vendor")}
           >
             <span className={s.probeTitle}>Wrong Vendor (#13 InvalidVendor)</span>
-            <span className={s.probeSub}>
-              Worker pays un-bound vendor → Contract Rule #13
-            </span>
+            <span className={s.probeSub}>{probePlans.wrong_vendor.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probeExceedsMaxPerTx}
+            data-probe-id="exceeds_max_per_tx"
+            className={`${s.probeBtn} ${probePlans.exceeds_max_per_tx.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("exceeds_max_per_tx")}
           >
             <span className={s.probeTitle}>Exceeds Max/Tx (#14 ExceedsMaxPerPayment)</span>
-            <span className={s.probeSub}>
-              Attempts max_per_payment + 0.01 → Contract Rule #14
-            </span>
+            <span className={s.probeSub}>{probePlans.exceeds_max_per_tx.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probeExceedsRemainingCap}
+            data-probe-id="exceeds_remaining_cap"
+            className={`${s.probeBtn} ${probePlans.exceeds_remaining_cap.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("exceeds_remaining_cap")}
           >
             <span className={s.probeTitle}>
               Exceeds Remaining Cap (#15 ExceedsGrantRemaining)
             </span>
-            <span className={s.probeSub}>
-              Pays within max/tx but above remaining cap → Contract Rule #15
-            </span>
+            <span className={s.probeSub}>{probePlans.exceeds_remaining_cap.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probeDuplicateInvoice}
+            data-probe-id="duplicate_invoice"
+            className={`${s.probeBtn} ${probePlans.duplicate_invoice.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("duplicate_invoice")}
           >
             <span className={s.probeTitle}>Duplicate Invoice ID (#16 InvoiceAlreadyPaid)</span>
-            <span className={s.probeSub}>
-              Replays already-paid 32-byte invoice hex → Contract Rule #16
-            </span>
+            <span className={s.probeSub}>{probePlans.duplicate_invoice.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probeRevokedPair}
+            data-probe-id="revoked_or_unapproved_pair"
+            className={`${s.probeBtn} ${probePlans.revoked_or_unapproved_pair.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("revoked_or_unapproved_pair")}
           >
             <span className={s.probeTitle}>Revoked / Unapproved Pair (#21 PairNotApproved)</span>
             <span className={s.probeSub}>
-              Tests unapproved cross-pair or paused grant → Contract Rule #21
+              {probePlans.revoked_or_unapproved_pair.summaryHint}
             </span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnGuard}`}
-            onClick={probeWrongActor}
+            data-probe-id="wrong_actor"
+            className={`${s.probeBtn} ${probePlans.wrong_actor.ready ? s.probeBtnGuard : ""}`}
+            onClick={() => runPlannedProbe("wrong_actor")}
           >
             <span className={s.probeTitle}>Wrong Actor (LOCAL_WRONG_ACTOR)</span>
-            <span className={s.probeSub}>
-              Local Planner Guard (NOT contract error) — Manager calls close()
-            </span>
+            <span className={s.probeSub}>{probePlans.wrong_actor.summaryHint}</span>
           </button>
 
           <button
             type="button"
-            className={`${s.probeBtn} ${s.probeBtnContract}`}
-            onClick={probePostCloseVsMissingGrant}
+            data-probe-id="post_close_vs_missing_grant"
+            className={`${s.probeBtn} ${probePlans.post_close_vs_missing_grant.ready ? s.probeBtnContract : ""}`}
+            onClick={() => runPlannedProbe("post_close_vs_missing_grant")}
           >
             <span className={s.probeTitle}>
               {state.status === 1
@@ -1866,7 +1596,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                 : "Post-Close Pay / Missing Grant (#4 vs #9)"}
             </span>
             <span className={s.probeSub}>
-              Existing grant → #4 MissionNotActive vs missing grant → #9 GrantNotFound
+              {probePlans.post_close_vs_missing_grant.summaryHint}
             </span>
           </button>
         </div>
@@ -2735,6 +2465,15 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           </pre>
         </div>
       </section>
+
+      <PolicyComparePanel
+        contractId={props.contractId}
+        assetContractId={props.assetContractId}
+        assetSymbol={props.assetSymbol}
+        missionExpiry={props.missionExpiry}
+        grantExpiry={props.grantExpiry}
+        actors={props.actors}
+      />
 
       </main>
 

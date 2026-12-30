@@ -1,5 +1,15 @@
 # Demo Scenario — 5-Stage Stellar Testnet v2 Walkthrough
 
+## Wallet-free walkthrough · local preview
+
+Run the two terminals in the README quickstart. These links use the local build.
+
+1. [Checkout](http://localhost:3000/checkout) — request a chart, authorize once, retry the same invoice and inspect the SVG. The local ledger simulates settlement with zero real transfers. Hosted checkout is a preview only.
+2. [CFO receipt](http://localhost:3000/panel#cfo-receipt) — verify the separate historic Testnet mission, 1.00 USDC funded, 0.30 spent and 0.70 returned. Download JSON or print the receipt.
+3. [Policy comparison](http://localhost:3000/sandbox#policy-compare) — compare the same workflow under two policies. This simulation cannot move funds or alter the receipt.
+4. [Mission Rescue & Risk Radar](http://localhost:3000/rescue) — local `9`-stage **vendor/delivery-path failover** model (`0.32` settled across `3` settled / `4` attempted payments + `0.68` simulated close refund; separate from historical Testnet `0.30/0.70`). Same `f402-research` signer routes to Owner-approved `f402-vendor-vision` after `#16`/`revoke_pair()`/`revoke()` (does not model worker-key offline recovery); Stage 8 template SVG shows `0.68` projected reclaimable (`Actual Refund: 0.00`), Stage 9 realizes `0.68` close refund cleanly while keeping Artifact #2 hash unchanged; Phase 1/2 manifests are offline templates only (see [`docs/R9-TESTNET-CHECKLIST.md`](R9-TESTNET-CHECKLIST.md)).
+
+
 This document describes the reproducible 5-stage live Testnet demo scripted in [`scripts/run-demo.sh`](../scripts/run-demo.sh).
 
 ## Cast of Isolated Stellar Testnet Identities

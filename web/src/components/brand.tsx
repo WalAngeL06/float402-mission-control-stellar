@@ -60,7 +60,7 @@ export function AppTopbar({
   active,
   rightSlot,
 }: {
-  active: "overview" | "panel" | "sandbox";
+  active: "overview" | "panel" | "sandbox" | "checkout" | "rescue";
   rightSlot?: ReactNode;
 }) {
   return (
@@ -96,6 +96,20 @@ export function AppTopbar({
           aria-current={active === "sandbox" ? "page" : undefined}
         >
           Policy Sandbox
+        </Link>
+        <Link
+          href="/checkout"
+          className={b.tabLink}
+          aria-current={active === "checkout" ? "page" : undefined}
+        >
+          Checkout Demo
+        </Link>
+        <Link
+          href="/rescue"
+          className={b.tabLink}
+          aria-current={active === "rescue" ? "page" : undefined}
+        >
+          Mission Rescue
         </Link>
       </nav>
 

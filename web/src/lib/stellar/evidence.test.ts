@@ -9,6 +9,7 @@ import {
   getStaticEvidence,
   grantStatusLabel,
   isValidLiveMissionPayload,
+  resolveMissionPayload,
   missionStatusLabel,
   nextStageForTabKey,
   parseContractStatus,
@@ -58,10 +59,15 @@ describe("Stellar Testnet v2 evidence integrity, dynamic replay & partition help
     assert.equal(stages[4].spent, 3_000_000n);
     assert.equal(stages[4].vaultBalance, 0n);
 
-    // Mutated tx amount triggers replay mismatch failure instead of silently using hardcoded numbers
+    // Mutated tx amount fails closed on cross-transfer check AND Stage 1 replay check when transfers are co-mutated
     const mutatedRun = cloneJson(rawRun);
     mutatedRun.confirmedTxs[4].amountStroops = "9000000";
-    assert.throws(() => validateEvidenceIntegrity(mutatedRun, rawSnapshot), /Stage 1 replay mismatch/);
+    assert.throws(() => validateEvidenceIntegrity(mutatedRun, rawSnapshot), /Transfer amount mismatch/);
+    const mutatedSnap = cloneJson(rawSnapshot);
+    mutatedSnap.verifiedTxs[4].amountStroops = "9000000";
+    mutatedSnap.historicalTransfers[0].amountStroops = "9000000";
+    mutatedSnap.historicalTransferTotalStroops = "19000000";
+    assert.throws(() => validateEvidenceIntegrity(mutatedRun, mutatedSnap), /Stage 1 replay mismatch/);
   });
 
   it("rejects WASM hash mismatch, unverified snapshot, and malformed fields", () => {
@@ -310,4 +316,105 @@ describe("Stellar Testnet v2 evidence integrity, dynamic replay & partition help
       false,
     );
   });
+
+  it("B4 & B5: keeps expired/closed/unknown-time remaining out of spendable and blocks swapped tx hashes", () => {
+    const grantsFixture = [
+      {
+        grant_id: "g_expired_status",
+        remaining: "2000000",
+        revoked: false,
+        pair_approved: true,
+        computed_status: 2,
+        expiry: "1893456000",
+      },
+      {
+        grant_id: "g_expired_clock",
+        remaining: "1500000",
+        revoked: false,
+        pair_approved: true,
+        computed_status: 0,
+        expiry: "1700000000",
+      },
+      {
+        grant_id: "g_ok",
+        remaining: "1000000",
+        revoked: false,
+        pair_approved: true,
+        computed_status: 0,
+        expiry: "1893456000",
+      },
+    ];
+
+    // Unknown time (nowSec: null) on active mission -> zero spendable; only status=2 known expired, rest unknownTimeReserved
+    const unknownTimePart = partitionGrantRemainingStroops(grantsFixture, {
+      missionStatus: 1,
+      missionExpired: false,
+      nowSec: null,
+    });
+    assert.equal(unknownTimePart.spendable, 0n);
+    assert.equal(unknownTimePart.unknownTimeReserved, 2_500_000n);
+    assert.equal(unknownTimePart.expiredReserved, 2_000_000n);
+
+    // Closed mission -> zero spendable (reclaimed on close)
+    const closedPart = partitionGrantRemainingStroops(grantsFixture, {
+      missionStatus: 2,
+      missionExpired: false,
+      nowSec: 1_750_000_000n,
+    });
+    assert.equal(closedPart.spendable, 0n);
+    assert.equal(closedPart.closedReclaimed, 4_500_000n);
+
+    // Active verified with known clock -> only unexpired active g_ok counts as spendable
+    const activeKnownPart = partitionGrantRemainingStroops(grantsFixture, {
+      missionStatus: 1,
+      missionExpired: false,
+      nowSec: 1_750_000_000n,
+    });
+    assert.equal(activeKnownPart.spendable, 1_000_000n);
+    assert.equal(activeKnownPart.expiredReserved, 3_500_000n);
+    assert.deepEqual(activeKnownPart.spendableGrantIds, ["g_ok"]);
+
+    // B5: swapping Research 0.12 and Vision 0.10 historicalTransfer recipient/hashes fails closed
+    const swappedRun = cloneJson(rawRun);
+    const payResearchIdx = swappedRun.confirmedTxs.findIndex(
+      (t) => t.action === "pay" && t.grantId === "research",
+    );
+    const payVisionIdx = swappedRun.confirmedTxs.findIndex(
+      (t) => t.action === "pay" && t.grantId === "vision",
+    );
+    const origResearchHash = swappedRun.confirmedTxs[payResearchIdx].txHash;
+    swappedRun.confirmedTxs[payResearchIdx].txHash = swappedRun.confirmedTxs[payVisionIdx].txHash;
+    swappedRun.confirmedTxs[payVisionIdx].txHash = origResearchHash;
+    assert.throws(() => parseStaticEvidence(swappedRun, rawSnapshot), /transfer.*mismatch/i);
+  });
+});
+
+it("B5: grant identities and fallback values must match pinned evidence", () => {
+  const run = cloneJson(rawRun);
+  const [a,b] = run.confirmedTxs.filter(t => t.action === "grant");
+  [a.txHash,b.txHash] = [b.txHash,a.txHash];
+  assert.throws(() => parseStaticEvidence(run, rawSnapshot), /verified transaction mismatch/i);
+  const pinned = parseStaticEvidence(rawRun, rawSnapshot).initialSnapshot;
+  assert.equal(isValidLiveMissionPayload({...pinned, contractId: pinned.assetContractId}), false);
+  assert.equal(isValidLiveMissionPayload({...pinned, contractStatus: {...pinned.contractStatus, funded: "987654321"}}), false);
+});
+
+it("B5: reject untrusted panel balances across live, cached and fallback views", () => {
+  const pinned = getStaticEvidence().initialSnapshot;
+  for (const dataState of ["snapshot-fallback", "live-verified", "cached-verified"]) {
+    const cached = dataState === "cached-verified";
+    const changed = {
+      ...pinned, dataState, cached, sacBalancesStroops: { ...pinned.sacBalancesStroops, vault: "1234567" },
+      ...(dataState === "snapshot-fallback" ? {} : {
+        source: "live-rpc", verified: true, ok: true, transportOk: true, atomicLedgerRead: true,
+      }),
+    };
+    for (const field of ["contractId", "assetContractId", "onChainWasmHash", "networkPassphrase"]) {
+      const bad = { ...changed, [field]: field === "contractId" ? pinned.assetContractId : pinned.contractId };
+      const resolved = resolveMissionPayload(bad, pinned);
+      assert.equal(resolved.dataState, "verification-failed");
+      assert.equal(resolved.sacBalancesStroops, null);
+    }
+    if (dataState === "snapshot-fallback") assert.equal(resolveMissionPayload(changed, pinned).sacBalancesStroops, null);
+  }
 });

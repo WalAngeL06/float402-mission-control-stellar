@@ -141,7 +141,15 @@
 @media (max-width: 640px) {
   .tabs {
     width: 100%;
-    overflow-x: auto;
-    flex-wrap: nowrap;
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+    flex-wrap: balance;
+  }
+}
+
+@media (max-width: 420px) {
+  .tabLink {
+    padding: 0 0.65rem;
+    font-size: 0.82rem;
   }
 }

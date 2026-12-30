@@ -7,12 +7,12 @@
 | Quick Proof & Live Links | Details |
 | :--- | :--- |
 | **Public GitHub Repository** | [`WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) |
-| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) |
+| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) *(Currently serves the earlier R6 public snapshot; R8.2/R9.1 source is live on GitHub `main` and pending separate Owner Vercel deployment approval)* |
 | **Live Contract (Stellar Testnet v2)** | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
 | **Verified On-Chain WASM SHA-256** | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes) |
 | **Official Asset** | Official Testnet USDC SAC [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) (7 decimals, Testnet-only / **Mainnet NO-GO**) |
 | **Verify Live On-Chain Proof** | `npm ci && npm run verify:testnet && npm run test:verifier` |
-| **Run Read-Only Mission Control UI** | `cd web && npm ci && npm run build && npm run start` → `http://localhost:3000` |
+| **Run Read-Only Web App & Local Checkout** | `cd web && npm ci && npm run build && npm run start` → `http://localhost:3000` (start loopback checkout in another terminal via `npm run demo:agent-checkout`) |
 | **Demo Walkthrough & Recording** | [`docs/DEMO-SCENARIO.md`](docs/DEMO-SCENARIO.md) · [`docs/TESTNET-EVIDENCE.md`](docs/TESTNET-EVIDENCE.md) · 3-min subtitle script [`docs/Float402-MissionControl-EN.srt`](docs/Float402-MissionControl-EN.srt) *(live dashboard: [float402-mission-control-stellar.vercel.app](https://float402-mission-control-stellar.vercel.app))* |
 
 **What happens when your AI team is given access to company money?** Today, companies either split cash into fragmented standalone wallets or hand over shared keys and rely on prompt instructions. **Float402 Mission Control** locks corporate funds inside a single Soroban `MissionVault` contract with strict 3-tier role separation: **Owner** curates an on-chain `(worker, vendor)` allowlist and retains sole `revoke()`/`close()` custody; **Mission Manager** allocates budgets only to approved pairs with **zero withdraw authority**; **Worker Agents** sign directly with isolated Testnet keys and cannot exceed caps, pay wrong vendors, or replay invoices.
@@ -87,11 +87,30 @@ Design, preflight, inspect live read-only Soroban state, and build **unsigned** 
 
 ### 1. Quickstart Commands
 
-- **Interactive Browser Policy Sandbox (`/sandbox`):**
+- **Interactive Browser Policy Sandbox (`/sandbox` & `/sandbox#policy-compare`):**
   ```bash
+  npm --prefix web ci
   npm --prefix web run dev
   # Open http://localhost:3000/sandbox
   ```
+- **Local Agent Service Checkout Demo (`/checkout` — Localhost-Only Simulation, Two Terminals):**
+  The `/checkout` route speaks strictly to a loopback HTTP server bound only to `127.0.0.1:4021` (with strict loopback-only CORS — hosted origins never auto-connect to your machine or weaken CORS). Run from a clean clone:
+  ```bash
+  # Terminal 1 (from repo root) — start local HTTP 402 -> SVG server on 127.0.0.1:4021
+  npm ci
+  npm run demo:agent-checkout
+
+  # Terminal 2 (in web/) — build & serve production UI locally, then open http://localhost:3000/checkout
+  cd web
+  npm ci && npm run build && npm run start
+  ```
+  *Honesty & Session Boundaries:* Settlement in `/checkout` is an **ephemeral in-memory local policy simulation** (`policy-engine.mjs`, `settlementMode: "local_policy_simulation_only"`, `x402Compliant: false`) — zero real USDC transfers occur, restarting the server resets balances, and local checkout receipts are strictly excluded from `/panel` Testnet CFO Receipts (`localCheckoutExcluded: true`). When opened on public Vercel, `/checkout` intentionally remains in non-interactive hosted preview mode and directs you to run these two commands locally (`http://localhost:3000/checkout`).
+- **CFO Mission Receipt (`/panel#cfo-receipt`):**
+  Executive reconciliation of the verified Testnet mission (`1.00 USDC` funded, `0.30 USDC` realized operating spend across Research/Vision workers, `0.70 USDC` returned to treasury), keeping `2.00 USDC` gross SAC transfer volume isolated as non-expense informational movement and `5` blocked probes excluded from spend and proven savings, with receipt-only print (`Print CFO Receipt`) and secret-guarded JSON copy/download.
+- **Policy Compare (`/sandbox#policy-compare`):**
+  Independent side-by-side policy simulation (`MODEL / SIMULATION ONLY`) evaluating Policy A vs Policy B on fresh immutable states without mutating the active `/sandbox` session or Testnet.
+- **Mission Rescue & Risk Radar (`/rescue` — Local Model Only, `0.32 / 0.68`):**
+  Deterministic `9`-stage `local_missionvault_v2_simulation` showing **vendor / delivery-path failover** (re-routing the same `f402-research` worker signer to Owner-approved `f402-vendor-vision` — does **not** recover if the worker key itself goes offline). Separate from the live historical **`1.00 / 0.30 / 0.70` Testnet CFO receipt**: `1.00 USDC` funded -> `0.70` Primary / `0.30` Secondary -> `3` settled / `4` attempted payments (`0.12` Payment A `Paid · Delivery Unknown`; `0.10` Secondary local template SVG #1; same-invoice `#16` zero-debit check) -> Owner `revoke_pair()` pause (`0.58` blocked-not-refunded) -> Owner `revoke()` unlocking `0.58` -> Stage 7 `#21 PairNotApproved` gate + Owner `approve_pair()` (authorizes pair relationship only; Manager `grant()` sets `0.10 USDC` cap) -> Stage 8 `0.10` Backup local template SVG #2 showing `Actual Refund at Stage 8: 0.00 USDC` and `0.68 USDC` **projected reclaimable** -> Stage 9 Owner `close()` **realized simulation refund** **`0.68 USDC`** (**`1.00 = 0.32 + 0.68`**, while Stage 8 Artifact #2 bytes/SHA-256 stay immutable). Local generated SVG template verification is explicitly separated from browser preview decode, external vendor delivery, and on-chain receipts. Phase 1 / Phase 2 JSON manifests are **offline templates only** (the example contract ID is not deployed; standalone Phase 2 CLI against an empty vault returns `ok: false`; Phase 2 requires exact Stage 6 keystone state — see [`docs/R9-TESTNET-CHECKLIST.md`](docs/R9-TESTNET-CHECKLIST.md)). Compare table separates `0.00` spend delta vs a strong idempotent baseline from `HYPOTHETICAL COUNTERFACTUAL ONLY` (`0.44 / 0.56`).
 - **Live Read-Only On-Chain Inspect + Unsigned Probe Simulation (`mission-v2-inspect.json`):**
   ```bash
   node sdk/cli.mjs --manifest sdk/examples/mission-v2-inspect.json --json
@@ -171,8 +190,11 @@ Design, preflight, inspect live read-only Soroban state, and build **unsigned** 
    stellar contract build --locked
    ```
    Includes `8` non-`mock_all_auths` granular `MockAuth` cross-role tests (`try_*`), Owner pair whitelist & revocation pause/kill-switch tests, `MockFlakyToken` atomic rollback tests (`fund`, `pay`, `close`), `MAX_GRANTS = 32` & `MAX_APPROVED_PAIRS = 64` boundary tests, `518_400`-ledger TTL/archival tests (including first-access archived invoice replay block), and untracked direct-transfer isolation.
-3. **Web Read-Only UI, Production Advisory Audit & Publication Security Scan:**
+3. **Local Checkout, Policy, Web Read-Only UI & Security Audits:**
    ```bash
+   npm run test:checkout
+   npm run test:sdk
+   npm run test:verifier
    npm run security:scan
    npm audit --omit=dev && npm --prefix web audit --omit=dev
    cd web && npm ci && npm run check:no-mock && npm test && npm run lint && npx tsc --noEmit && npm run build
@@ -190,3 +212,5 @@ Design, preflight, inspect live read-only Soroban state, and build **unsigned** 
 ## License
 
 MIT License (`Copyright (c) 2026 Angel Dev Studio and Float402 Mission Control contributors`) — see [`LICENSE`](LICENSE). Third-party package licenses for dependencies are preserved via [`package-lock.json`](package-lock.json) and [`contracts/mission-vault/Cargo.lock`](contracts/mission-vault/Cargo.lock).
+
+Grant timing on the dashboard uses the observation timestamp. Near expiry, the display can differ from ledger time. The contract decides spendability at execution.

@@ -19,5 +19,15 @@ Now the critical test: bypassing the UI via Stellar CLI, Vision tries pulling 0.
 Violations never halt compliant workers: Research completes another 0.08 USDC payment. Owner then closes the vault, sweeping 0.30 reserve plus 0.40 unused caps—0.70 USDC total—back to the corporate treasury.
 
 6
-00:02:30,000 --> 00:03:00,000
-Live Soroban RPC confirms all 11 Testnet transactions, 5 USDC SAC transfers (2.00 USDC total volume), and byte-for-byte WASM SHA-256 match, backed by 38 contract tests, verifier mutation tests, web UI checks, and an independent audit. Give AI teams scoped authority—not unrestricted keys.
+00:02:30,000 --> 00:02:40,000
+Open /checkout locally. Pay once in simulation and retry the same invoice.
+No real transfer occurs. Hosted checkout is a preview.
+
+7
+00:02:40,000 --> 00:02:50,000
+Open /panel#cfo-receipt for the separate live Stellar Testnet record:
+1.00 USDC funded, 0.30 spent and 0.70 returned.
+
+8
+00:02:50,000 --> 00:03:00,000
+Compare policies at /sandbox#policy-compare or step through /rescue locally—a simulated vendor/delivery-path failover (0.32 spent, 0.68 closed refund) with zero on-chain spend.

@@ -106,3 +106,11 @@ summary:focus-visible,
     transition-duration: 1ms !important;
   }
 }
+
+@media print {
+  html[data-print-scope="cfo-receipt"] body header,
+  html[data-print-scope="cfo-receipt"] body footer,
+  html[data-print-scope="cfo-receipt"] body main > :not(#cfo-receipt) {
+    display: none !important;
+  }
+}
