@@ -7,6 +7,8 @@
 <p>
   <a href="https://float402-mission-control-stellar.vercel.app"><strong>Live Read-Only App</strong></a>
   ·
+  <a href="https://youtu.be/F41m196Tluk"><strong>Demo Video (1:45)</strong></a>
+  ·
   <a href="JUDGE.md"><strong>90-Second Judge Walkthrough</strong></a>
   ·
   <a href="https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ"><strong>Verified Testnet Contract</strong></a>
