@@ -48,6 +48,21 @@ export function localizeFormattedNumber(formatted: string, lang: Lang): string {
   return formatted.replace(/[,.]/g, (ch) => (ch === "," ? "." : ","));
 }
 
+/**
+ * Accepts the thousands grouping the page itself displays ("100.000,50" in TR, "100,000.50" in EN)
+ * and returns a plain decimal string. Anything else is returned unchanged for the strict parser.
+ */
+export function normalizeAmountInput(raw: string, lang: Lang): string {
+  const value = raw.trim();
+  if (lang === "tr") {
+    if (/^[1-9]\d{0,2}(\.\d{3})+(,\d{1,7})?$/.test(value)) {
+      return value.replace(/\./g, "").replace(",", ".");
+    }
+    return /^\d+,\d{1,7}$/.test(value) ? value.replace(",", ".") : value;
+  }
+  return /^[1-9]\d{0,2}(,\d{3})+(\.\d{1,7})?$/.test(value) ? value.replace(/,/g, "") : value;
+}
+
 export function parseLang(value: string | null | undefined): Lang | null {
   if (!value) return null;
   const normalized = value.trim().toLowerCase();

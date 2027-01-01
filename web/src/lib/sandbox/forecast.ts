@@ -87,6 +87,28 @@ function parseBps(value: unknown, fieldName: string): bigint {
   return scaled / BPS_DIVISOR;
 }
 
+export type ForecastFieldError = {
+  field: string;
+  /** Zero-based receivable row, or null for a plan field. */
+  row: number | null;
+  kind: "amount" | "percent" | "day" | "label";
+};
+
+/** Turns a validation message back into the field it belongs to, so the UI can explain it in EN or TR. */
+export function parseForecastError(message: string): ForecastFieldError | null {
+  const match = /^(?:receivables\[(\d+)\]\.)?(\w+): (.*)$/.exec(message);
+  if (!match) return null;
+  const [, row, field, detail] = match;
+  const kind = detail.startsWith("Enter positive amounts")
+    ? "amount"
+    : detail.startsWith("Use a percentage")
+      ? "percent"
+      : field === "day" || field === "label"
+        ? field
+        : null;
+  return kind ? { field, row: row === undefined ? null : Number(row), kind } : null;
+}
+
 function parseReconcileReserve(value: unknown): bigint {
   if (value === undefined) {
     return 0n;

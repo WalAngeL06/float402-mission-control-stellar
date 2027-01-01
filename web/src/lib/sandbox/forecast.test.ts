@@ -5,6 +5,7 @@ import { calculate, type Inputs } from "./treasury.ts";
 import {
   forecastCashFlow,
   formatStroopsUsdc,
+  parseForecastError,
   type ForecastInputs,
   type ReceivableItem,
 } from "./forecast.ts";
@@ -421,4 +422,28 @@ test("fail-closed validation rejects malformed, negative, out-of-range, or overf
     receivables: [{ id: "r1", label: ` ${"A".repeat(80)} `, day: 10, amount: "100" }],
   });
   assert.equal(maxLabelOk.withReceivables.rows.find((r) => r.kind === "inflow")?.label.length, 80);
+});
+
+test("parseForecastError names the offending field so the UI can explain it in EN or TR", () => {
+  const messageFor = (patch: Partial<Inputs>, receivables: ReceivableItem[] = []) => {
+    try {
+      forecastCashFlow({ ...base, ...patch, receivables });
+    } catch (err) {
+      return parseForecastError((err as Error).message);
+    }
+    return null;
+  };
+  assert.deepEqual(messageFor({ agents: "abc" }), { field: "agents", row: null, kind: "amount" });
+  assert.deepEqual(messageFor({ rate: "101" }), { field: "rate", row: null, kind: "percent" });
+  assert.deepEqual(messageFor({}, [{ id: "a", label: "Client", day: 31, amount: "1" }]), {
+    field: "day",
+    row: 0,
+    kind: "day",
+  });
+  assert.deepEqual(messageFor({}, [{ id: "a", label: "Client", day: 3, amount: "x" }]), {
+    field: "amount",
+    row: 0,
+    kind: "amount",
+  });
+  assert.equal(parseForecastError("Something else"), null);
 });

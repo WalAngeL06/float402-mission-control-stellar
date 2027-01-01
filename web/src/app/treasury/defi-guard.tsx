@@ -12,6 +12,7 @@ import {
   type PoolSnapshot,
   type PoolTargetId,
 } from "@/lib/sandbox/pool-guard";
+import { localizeFormattedNumber, normalizeAmountInput, type Lang } from "@/lib/i18n";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import s from "./defi-guard.module.css";
 
@@ -65,6 +66,14 @@ const CHECK_CODE_TR: Record<string, string> = {
 
 function localizeProbeError(msg: string, lang: "en" | "tr"): string {
   if (lang !== "tr") return msg;
+  const rejected = /^All (\d+)\/\d+ sampled DeFindex Testnet vaults rejected during simulation \((.*)\)\.$/.exec(msg);
+  if (rejected) {
+    return `Taranan ${rejected[1]} DeFindex Testnet kasasının tamamı simülasyon sırasında reddedildi (${rejected[2]}).`;
+  }
+  const silent = /^No usable answer from (\d+)\/(\d+) sampled DeFindex Testnet vaults/.exec(msg);
+  if (silent) {
+    return `Taranan ${silent[2]} DeFindex Testnet kasasından ${silent[1]} tanesi yanıt vermedi.`;
+  }
   if (/No official USDC/i.test(msg)) {
     return "Taranan DeFindex Testnet kasalarında resmi Circle Testnet USDC SAC varlığı bulunamadı.";
   }
@@ -90,13 +99,13 @@ function localizeCheckDetail(
     case "Safe deployable surplus": {
       const m = /is ([\d.,]+) USDC/.exec(d);
       return item.passed && m
-        ? `Güvenle değerlendirilebilir fazlalık ${m[1]} USDC.`
+        ? `Güvenle değerlendirilebilir fazlalık ${localizeFormattedNumber(m[1], "tr")} USDC.`
         : "Güvenle değerlendirilebilir fazlalık 0 USDC; hiçbir fon değerlendirilemez.";
     }
     case "Protocol allocation cap": {
       const m = /is ([\d.,]+) USDC/.exec(d);
       return item.passed && m
-        ? `Aday tahsis tutarı ${m[1]} USDC.`
+        ? `Aday tahsis tutarı ${localizeFormattedNumber(m[1], "tr")} USDC.`
         : "Etkin tahsis üst sınırı 0 USDC (protokol limiti veya tek protokol pay sınırı 0).";
     }
     case "Live Soroban RPC snapshot": {
@@ -136,6 +145,8 @@ function localizeCheckDetail(
     case "Pool active status":
       return item.passed
         ? "Havuz aktif (durum 0)."
+        : snapshot?.poolStatus == null
+          ? "Havuz durumu okunamadı; aktif olduğu doğrulanamıyor."
         : `Havuz aktif değil (aktif=${String(snapshot?.poolActive)}, durum=${String(snapshot?.poolStatus)}).`;
     case "Protocol factory verification":
       return item.passed
@@ -154,6 +165,8 @@ function localizeCheckDetail(
     case "7-decimal Stellar asset precision":
       return item.passed
         ? "Rezerv varlık standart 7 ondalıklı Stellar hassasiyetini kullanıyor."
+        : snapshot?.reserveDecimals == null
+          ? "Rezerv varlığın ondalık bilgisi okunamadı; 7 ondalık doğrulanamıyor."
         : `Rezerv varlık ondalık sayısı (${String(snapshot?.reserveDecimals)}) 7 olmalıdır.`;
     case "Pool utilization circuit breaker": {
       if (item.code === "UNKNOWN") {
@@ -164,10 +177,10 @@ function localizeCheckDetail(
       }
       const pcts = d.match(/\d+\.\d+%/g);
       if (item.passed && pcts && pcts.length >= 2) {
-        return `Etkin kullanım oranı (${pcts[0]}), ${pcts[1]} üst sınırı içinde.`;
+        return `Etkin kullanım oranı (${localizeFormattedNumber(pcts[0], "tr")}), ${localizeFormattedNumber(pcts[1], "tr")} üst sınırı içinde.`;
       }
       if (!item.passed && pcts && pcts.length >= 2) {
-        return `Kullanım oranı devre kesicisi tetiklendi: ${pcts[0]} oranı ${pcts[pcts.length - 1]} sınırını aşıyor.`;
+        return `Kullanım oranı devre kesicisi tetiklendi: ${localizeFormattedNumber(pcts[0], "tr")} oranı ${localizeFormattedNumber(pcts[pcts.length - 1], "tr")} sınırını aşıyor.`;
       }
       return "Havuz kullanım oranı kontrolü başarısız oldu.";
     }
@@ -177,10 +190,10 @@ function localizeCheckDetail(
       }
       const amounts = d.match(/[\d.,]+ USDC/g);
       if (item.passed && amounts && amounts.length >= 2) {
-        return `Çekilebilir likidite (${amounts[0]}), talep edilen ${amounts[1]} tutarını karşılıyor.`;
+        return `Çekilebilir likidite (${localizeFormattedNumber(amounts[0], "tr")}), talep edilen ${localizeFormattedNumber(amounts[1], "tr")} tutarını karşılıyor.`;
       }
       if (!item.passed && amounts && amounts.length >= 2) {
-        return `Çekilebilir likidite (${amounts[0]}), talep edilen ${amounts[1]} tutarının altında.`;
+        return `Çekilebilir likidite (${localizeFormattedNumber(amounts[0], "tr")}), talep edilen ${localizeFormattedNumber(amounts[1], "tr")} tutarının altında.`;
       }
       return "Çekilebilir havuz likiditesi okunamadı.";
     }
@@ -190,10 +203,10 @@ function localizeCheckDetail(
       }
       const mults = d.match(/\d+\.\d+x/g);
       if (item.passed && mults && mults.length >= 2) {
-        return `Likidite karşılama oranı (${mults[0]}), en az ${mults[1]} hedefini karşılıyor.`;
+        return `Likidite karşılama oranı (${localizeFormattedNumber(mults[0], "tr")}), en az ${localizeFormattedNumber(mults[1], "tr")} hedefini karşılıyor.`;
       }
       if (!item.passed && mults && mults.length >= 2) {
-        return `Likidite karşılama oranı (${mults[0]}), en az ${mults[1]} hedefinin altında.`;
+        return `Likidite karşılama oranı (${localizeFormattedNumber(mults[0], "tr")}), en az ${localizeFormattedNumber(mults[1], "tr")} hedefinin altında.`;
       }
       return "Likidite karşılama oranı hesaplanamadı.";
     }
@@ -217,6 +230,22 @@ const INITIAL_POLICY_INPUTS: RawPolicyState = {
   protocolCapUsdc: "5000",
   emergencyHalt: false,
 };
+
+/** Short status for a failed check. "Unavailable" is only used when the network was asked and failed. */
+function checkStatusLabel(
+  item: GuardrailVerdict["checks"][number],
+  snapshot: PoolSnapshot | null,
+  fetchFailed: boolean,
+  lang: Lang,
+): string {
+  if (item.code === "RPC_UNAVAILABLE") {
+    if (!snapshot && !fetchFailed) return lang === "tr" ? "Bekleniyor" : "NOT CHECKED YET";
+    if (snapshot?.probeFailure === "rejected") {
+      return lang === "tr" ? "Havuz verisi yok" : "NO POOL DATA";
+    }
+  }
+  return lang === "tr" ? (CHECK_CODE_TR[item.code] ?? item.code) : item.code;
+}
 
 function fmtUsdc7(stroops: bigint): string {
   const neg = stroops < 0n;
@@ -255,6 +284,9 @@ export default function DefiGuardPanel({
   disabled: boolean;
 }) {
   const { lang, t } = useUiPreferences();
+  const usdc7 = (stroops: bigint) => localizeFormattedNumber(fmtUsdc7(stroops), lang);
+  const bpspct = (bps: number) => localizeFormattedNumber(fmtBpsPct(bps), lang);
+  const ledger = (value: number) => localizeFormattedNumber(fmtLedger(value), lang);
   const [target, setTarget] = useState<PoolTargetId>("blend-testnet-v2");
   const [policyInputs, setPolicyInputs] = useState<RawPolicyState>(INITIAL_POLICY_INPUTS);
 
@@ -354,6 +386,10 @@ export default function DefiGuardPanel({
     try {
       const policy = parsePolicyInputs({
         ...policyInputs,
+        maxUtilPct: normalizeAmountInput(policyInputs.maxUtilPct, lang),
+        minCoverageMultiple: normalizeAmountInput(policyInputs.minCoverageMultiple, lang),
+        maxSharePct: normalizeAmountInput(policyInputs.maxSharePct, lang),
+        protocolCapUsdc: normalizeAmountInput(policyInputs.protocolCapUsdc, lang),
         expectedAssetContractId,
       });
       return { policy, error: null };
@@ -369,7 +405,7 @@ export default function DefiGuardPanel({
               ),
       };
     }
-  }, [policyInputs, expectedAssetContractId, t]);
+  }, [policyInputs, expectedAssetContractId, lang, t]);
 
   const verdict = useMemo<GuardrailVerdict | null>(() => {
     if (disabled || !parsedPolicy.policy) return null;
@@ -625,17 +661,17 @@ export default function DefiGuardPanel({
           >
             {isEligible
               ? t(
-                  `ELIGIBLE (UNSIGNED PREVIEW ONLY) — ${fmtUsdc7(approvedStroops)} USDC`,
-                  `UYGUN (YALNIZCA İMZASIZ ÖNİZLEME) — ${fmtUsdc7(approvedStroops)} USDC`,
+                  `ELIGIBLE (UNSIGNED PREVIEW ONLY) — ${usdc7(approvedStroops)} USDC`,
+                  `UYGUN (YALNIZCA İMZASIZ ÖNİZLEME) — ${usdc7(approvedStroops)} USDC`,
                 )
               : isAwaitingInspection
                 ? t(
-                    `Awaiting Live Pool Inspection — ${fmtUsdc7(0n)} USDC`,
-                    `Canlı Havuz Denetimi Bekleniyor — ${fmtUsdc7(0n)} USDC`,
+                    `Awaiting Live Pool Inspection — ${usdc7(0n)} USDC`,
+                    `Canlı Havuz Denetimi Bekleniyor — ${usdc7(0n)} USDC`,
                   )
                 : t(
-                    `BLOCKED — ${fmtUsdc7(0n)} USDC APPROVED`,
-                    "İŞLEM ENGELLENDİ — 0.00 USDC onaylandı",
+                    `BLOCKED — ${usdc7(0n)} USDC APPROVED`,
+                    "İŞLEM ENGELLENDİ — 0,00 USDC onaylandı",
                   )}
           </span>
 
@@ -662,15 +698,15 @@ export default function DefiGuardPanel({
         <div className={s.verdictMeta}>
           <div className={s.verdictMetaItem}>
             <span>{t("Safe deployable input", "Güvenle değerlendirilebilir girdi")}</span>
-            <strong>{fmtUsdc7(safeDeployableStroops)} USDC</strong>
+            <strong>{usdc7(safeDeployableStroops)} USDC</strong>
           </div>
           <div className={s.verdictMetaItem}>
             <span>{t("Policy-capped candidate", "Politika limitli aday")}</span>
-            <strong>{fmtUsdc7(requestedStroops)} USDC</strong>
+            <strong>{usdc7(requestedStroops)} USDC</strong>
           </div>
           <div className={s.verdictMetaItem}>
             <span>{t("Approved preview amount", "Onaylanan önizleme tutarı")}</span>
-            <strong data-testid="defi-approved-amount">{fmtUsdc7(approvedStroops)} USDC</strong>
+            <strong data-testid="defi-approved-amount">{usdc7(approvedStroops)} USDC</strong>
           </div>
         </div>
       </div>
@@ -680,7 +716,7 @@ export default function DefiGuardPanel({
           <div className={s.telemetryCard}>
             <span className={s.telemetryLabel}>{t("Latest Ledger", "Son Defter")}</span>
             <span className={s.telemetryValue} data-testid="defi-latest-ledger">
-              {snapshot.latestLedger > 0 ? fmtLedger(snapshot.latestLedger) : t("None", "Yok")}
+              {snapshot.latestLedger > 0 ? ledger(snapshot.latestLedger) : t("None", "Yok")}
             </span>
             <span className={s.telemetrySub}>
               {snapshot.protocolName} · {snapshot.checkedAt}
@@ -773,15 +809,15 @@ export default function DefiGuardPanel({
               {t("Available Withdrawable Liquidity", "Çekilebilir Havuz Likiditesi")}
             </span>
             <span className={s.telemetryValue} data-testid="defi-liquidity">
-              {fmtUsdc7(parseStroopsSafe(snapshot.availableLiquidityStroops))} USDC
+              {usdc7(parseStroopsSafe(snapshot.availableLiquidityStroops))} USDC
             </span>
             <span className={s.telemetrySub}>
               {t("Supplied:", "Arz:")}{" "}
-              {fmtUsdc7(parseStroopsSafe(snapshot.totalSuppliedStroops))} ·{" "}
+              {usdc7(parseStroopsSafe(snapshot.totalSuppliedStroops))} ·{" "}
               {t("Borrowed:", "Ödünç:")}{" "}
-              {fmtUsdc7(parseStroopsSafe(snapshot.totalBorrowedStroops))} ·{" "}
+              {usdc7(parseStroopsSafe(snapshot.totalBorrowedStroops))} ·{" "}
               {t("Backstop credit:", "Backstop kredisi:")}{" "}
-              {fmtUsdc7(parseStroopsSafe(snapshot.backstopCreditStroops))}
+              {usdc7(parseStroopsSafe(snapshot.backstopCreditStroops))}
             </span>
           </div>
 
@@ -795,10 +831,10 @@ export default function DefiGuardPanel({
                 data-testid="defi-utilization"
               >
                 {poolData?.utilizationKnown
-                  ? fmtBpsPct(snapshot.utilizationBps)
+                  ? bpspct(snapshot.utilizationBps)
                   : t("UNKNOWN", "BİLİNMİYOR")}{" "}
                 / {t("Max", "Maks.")}{" "}
-                {fmtBpsPct(effectivePolicy.maxUtilizationBps)}
+                {bpspct(effectivePolicy.maxUtilizationBps)}
               </span>
             </div>
             <div className={s.utilTrack} aria-hidden="true">
@@ -809,7 +845,7 @@ export default function DefiGuardPanel({
               <div
                 className={s.utilThreshold}
                 style={{ left: `${thresholdMarkerPct}%` }}
-                title={`${t("Policy cap:", "Politika üst sınırı:")} ${fmtBpsPct(effectivePolicy.maxUtilizationBps)}`}
+                title={`${t("Policy cap:", "Politika üst sınırı:")} ${bpspct(effectivePolicy.maxUtilizationBps)}`}
               />
             </div>
             <span className={s.telemetrySub}>
@@ -829,8 +865,8 @@ export default function DefiGuardPanel({
                   )}
               {snapshot.poolMaxUtilBps !== null
                 ? t(
-                    ` Pool protocol max_util: ${fmtBpsPct(snapshot.poolMaxUtilBps)}.`,
-                    ` Havuz protokolü max_util: ${fmtBpsPct(snapshot.poolMaxUtilBps)}.`,
+                    ` Pool protocol max_util: ${bpspct(snapshot.poolMaxUtilBps)}.`,
+                    ` Havuz protokolü max_util: ${bpspct(snapshot.poolMaxUtilBps)}.`,
                   )
                 : ""}
             </span>
@@ -862,9 +898,7 @@ export default function DefiGuardPanel({
                 <span className={item.passed ? s.pillOk : s.pillBad}>
                   {item.passed
                     ? t("PASS", "GEÇTİ")
-                    : lang === "tr"
-                      ? (CHECK_CODE_TR[item.code] ?? item.code)
-                      : item.code}
+                    : checkStatusLabel(item, snapshot, fetchError !== null, lang)}
                 </span>
                 <div className={s.checkBody}>
                   <strong>
@@ -940,7 +974,8 @@ export default function DefiGuardPanel({
           </div>
 
           <pre className={s.simDiagnostic} data-testid="defi-sim-diagnostic">
-            {snapshot.unsignedSimulation?.diagnostic ?? snapshot.probeError}
+            {snapshot.unsignedSimulation?.diagnostic ??
+              localizeProbeError(snapshot.probeError ?? "", lang)}
           </pre>
         </div>
       )}

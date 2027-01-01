@@ -767,7 +767,7 @@ export function computeRiskRadar(session) {
     headline =
       verifiedArtifactCount > 0
         ? "Payment A (0.12) delivery unconfirmed; Payment B (0.10) delivered Artifact #1"
-        : "Payment A (0.12) settled on ledger; delivery unconfirmed";
+        : "Payment A (0.12) settled on the simulated ledger; delivery unconfirmed";
     detail =
       "Upstream delivery failure leaves 0.12 USDC as Paid · Delivery Unknown; Same-Invoice reconciliation returns #16 with 0.00 extra debit.";
     recommendedAction =

@@ -324,7 +324,7 @@
 
 .ledgerTable thead th {
   text-align: left;
-  font-size: 0.69rem;
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.055em;
@@ -575,7 +575,7 @@
   .ledgerTable tbody td::before {
     content: attr(data-label) ": ";
     display: block;
-    font-size: 0.67rem;
+    font-size: 0.72rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;

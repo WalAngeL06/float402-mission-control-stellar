@@ -10,7 +10,7 @@
 .heroWrap{margin-top:20px}
 .mainTabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px;padding:6px;background:var(--well);border:1.5px solid var(--line);border-radius:16px}
 .mainTabBtn{flex:1 1 180px;padding:11px 16px!important;border-radius:12px!important;font-weight:700;font-size:.9rem!important;background:transparent!important;border:1px solid transparent!important;text-align:center}
-.mainTabBtn:hover:not(:disabled){background:rgba(255,255,255,.75)!important}
+.mainTabBtn:not(.tabActive):hover:not(:disabled){background:rgba(255,255,255,.75)!important}
 .layout{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:20px;margin-top:18px;align-items:start}
 .layoutEqual{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:18px;align-items:start}
 .stackCol{min-width:0}
@@ -32,6 +32,9 @@
 .fields label{display:flex;flex-direction:column;justify-content:space-between;font-size:.86rem;font-weight:600;min-width:0}
 .fields label:first-child{grid-column:1/-1}
 .fields input,.receivableRow input,.aiLabel textarea{margin-top:6px;border:1px solid var(--line-strong);background:var(--paper);border-radius:10px;width:100%;padding:9px 10px;font:500 .95rem var(--mono);min-width:0}
+.fields input[aria-invalid=true]{border-color:var(--brake);background:var(--brake-soft)}
+.fields:has(.fieldError){align-items:start}
+.fieldError{color:var(--brake);margin-top:5px}
 .aiLabel{display:flex;flex-direction:column;font-size:.86rem;font-weight:600;margin-bottom:10px}
 .aiLabel textarea{font-family:var(--sans);resize:vertical}
 .import{border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
@@ -53,8 +56,10 @@
 .hero p{color:var(--on-ink)}
 .bar{display:flex;gap:2px;margin:20px 0 10px;border-radius:20px;overflow:hidden;height:14px;background:rgba(255,255,255,.12)}
 .bar i{background:#82c6e3}
-.bar i:nth-child(2){background:white}
-.bar i:last-child{background:var(--lime)}
+.bar i[data-kind=shock]{background:#f2a88c}
+.bar i[data-kind=buffer]{background:white}
+.bar i[data-kind=deployable]{background:var(--lime)}
+.hero small[data-kind=shock]{color:#f2a88c}
 .hero small:first-child{color:#82c6e3}
 .hero small:last-child{color:var(--lime)}
 .card{margin-top:16px}
@@ -63,6 +68,7 @@
 .scenarioBox{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .scenarioHead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .metricRow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.86rem}
+.metricRow>:last-child{white-space:nowrap;text-align:right}
 .metricRow strong{font-family:var(--mono);font-size:.95rem;color:var(--ink)}
 .scenarioNote{color:var(--muted);padding-top:4px;border-top:1px dashed var(--line)}
 .pillOk,.pillWarn,.pillDark,.pillSoft{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font:600 .72rem/1.4 var(--mono)}

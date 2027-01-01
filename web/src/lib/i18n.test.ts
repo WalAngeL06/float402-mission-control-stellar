@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   DEFAULT_LANG,
   DEFAULT_UI_MODE,
+  normalizeAmountInput,
   parseLang,
   parseUiMode,
   pickText,
@@ -13,6 +14,8 @@ import {
   tx,
 } from "./i18n.ts";
 import { MISSION_ROUTES } from "./navigation.ts";
+import { localizeDecisionMessage, missionDisplayStatus } from "./sandbox/decision-i18n.ts";
+import { CONTRACT_ERRORS } from "./sandbox/policy-engine.mjs";
 
 describe("Float402 i18n and UI preference primitives", () => {
   it("exports deterministic SSR-safe defaults and storage keys", () => {
@@ -153,5 +156,62 @@ describe("Product claims match what Float402 enforces (EN/TR)", () => {
     assert.match(home, /Sahip, kullanılmayan tutarı close\(\) ile geri alır/);
     assert.match(home, /flag duplicates and mismatches/);
     assert.match(home, /mükerrer ve uyuşmayan kayıtları işaretleyin/);
+  });
+});
+
+describe("Typed amounts follow the grouping the page itself displays", () => {
+  it("reads Turkish grouping as thousands, never as a decimal", () => {
+    assert.equal(normalizeAmountInput("100.000", "tr"), "100000");
+    assert.equal(normalizeAmountInput("60.000,50", "tr"), "60000.50");
+    assert.equal(normalizeAmountInput("1.250.000", "tr"), "1250000");
+    assert.equal(normalizeAmountInput("4,5", "tr"), "4.5");
+  });
+
+  it("reads English grouping as thousands", () => {
+    assert.equal(normalizeAmountInput("100,000", "en"), "100000");
+    assert.equal(normalizeAmountInput("12,345.50", "en"), "12345.50");
+  });
+
+  it("leaves plain, decimal, and malformed input for the strict parser", () => {
+    for (const raw of ["50000", "0.1234567", "0.120", "12.5", "1.00.000", "-5", "abc", ""]) {
+      assert.equal(normalizeAmountInput(raw, "tr"), raw);
+    }
+    for (const raw of ["100.000", "4,5", "1,00", "1,0000"]) {
+      assert.equal(normalizeAmountInput(raw, "en"), raw);
+    }
+  });
+});
+
+describe("Sandbox status and decision log", () => {
+  it("shows an active mission as expired once the simulated clock reaches its expiry", () => {
+    assert.equal(missionDisplayStatus(1, 99n, 100n), "active");
+    assert.equal(missionDisplayStatus(1, 100n, 100n), "expired");
+    assert.equal(missionDisplayStatus(1, 101n, 100n), "expired");
+    assert.equal(missionDisplayStatus(2, 101n, 100n), "closed");
+    assert.equal(missionDisplayStatus(0, 101n, 100n), "unfunded");
+  });
+
+  it("explains every contract rule and successful payment in Turkish", () => {
+    for (const { code, description } of Object.values(CONTRACT_ERRORS)) {
+      assert.notEqual(localizeDecisionMessage(description, code, "tr"), description, `#${code}`);
+      assert.equal(localizeDecisionMessage(description, code, "en"), description);
+    }
+    assert.equal(
+      localizeDecisionMessage("Agent paid 0.12 from grant 'research'.", null, "tr"),
+      "Ajan, 'research' tahsisinden 0.12 ödedi.",
+    );
+    assert.equal(localizeDecisionMessage("Unmapped detail", null, "tr"), "Unmapped detail");
+  });
+});
+
+describe("Rescue simulation and mobile wording", () => {
+  it("never describes a local rescue payment as settled on a real ledger", () => {
+    const engine = fs.readFileSync(new URL("./rescue/mission-rescue.mjs", import.meta.url), "utf8");
+    const view = fs.readFileSync(
+      new URL("../components/mission-rescue-console.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(engine, /settled on the simulated ledger/);
+    assert.match(view, /simüle defterde tamamlandı/);
   });
 });

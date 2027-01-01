@@ -116,7 +116,7 @@ export const MISSION_ROUTES: readonly MissionRoute[] = [
     openCtaEn: "Open Mission Control",
     openCtaTr: "Kontrol Merkezini Aç",
     label: "Mission Control",
-    shortLabel: "Panel",
+    shortLabel: "Control",
     labelTr: "Kontrol Merkezi",
     shortLabelTr: "Kontrol",
     group: "operations",

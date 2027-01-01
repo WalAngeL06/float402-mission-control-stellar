@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { missionBudget, type Inputs } from "@/lib/sandbox/treasury";
 import {
   forecastCashFlow,
+  parseForecastError,
   type ForecastResult,
   type ReceivableItem,
   type ScenarioResult,
@@ -24,7 +25,7 @@ import {
   type LocalAiProvider,
 } from "@/lib/sandbox/finance-ai";
 import { formatStroopsToDecimal } from "@/lib/sandbox/policy-engine.mjs";
-import type { Lang } from "@/lib/i18n";
+import { localizeFormattedNumber, normalizeAmountInput, type Lang } from "@/lib/i18n";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import DefiGuardPanel from "./defi-guard";
 import s from "./planner.module.css";
@@ -112,12 +113,39 @@ type ReceivableDraft = {
   amount: string;
 };
 
-function fmt(n: bigint): string {
+function fmtAmount(n: bigint, lang: Lang): string {
   const neg = n < 0n;
   const abs = neg ? -n : n;
   const [whole, frac] = formatStroopsToDecimal(abs).split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${neg ? "−" : ""}${grouped}.${frac}`;
+  return localizeFormattedNumber(`${neg ? "−" : ""}${grouped}.${frac}`, lang);
+}
+
+function explainPlanError(message: string | null, lang: Lang): string {
+  const tr = lang === "tr";
+  const parsed = message ? parseForecastError(message) : null;
+  if (!parsed) {
+    return tr
+      ? "Tüm alanları kontrol edin. En fazla 12 basamak ve 7 ondalıklı 0 veya pozitif tutarlar girin. Oranlar 2 ondalıklı 0–100 aralığında olmalıdır."
+      : "Check all fields. Use 0 or positive amounts up to 12 digits with 7 decimals. Rates accept 0–100 with 2 decimals.";
+  }
+  const name =
+    parsed.row !== null
+      ? tr
+        ? `Tahsilat ${parsed.row + 1}`
+        : `Receivable ${parsed.row + 1}`
+      : (FIELDS[parsed.field as keyof Inputs]?.[lang] ?? parsed.field);
+  const help = {
+    amount: tr
+      ? "0 veya pozitif bir tutar girin (en fazla 12 basamak ve 7 ondalık)."
+      : "enter 0 or a positive amount (up to 12 digits and 7 decimals).",
+    percent: tr
+      ? "0 ile 100 arasında, en fazla iki ondalıklı bir yüzde girin."
+      : "enter a percentage from 0 to 100 with up to two decimals.",
+    day: tr ? "1 ile 30 arasında bir gün girin." : "enter a day from 1 to 30.",
+    label: tr ? "en fazla 80 karakterlik bir açıklama girin." : "enter a label up to 80 characters.",
+  }[parsed.kind];
+  return `${name}: ${help}`;
 }
 
 function fmtFact(n: bigint): string {
@@ -126,12 +154,12 @@ function fmtFact(n: bigint): string {
   return raw.replace(/\.?0+$/, "");
 }
 
-function parseReceivableDrafts(drafts: ReceivableDraft[]): ReceivableItem[] {
+function parseReceivableDrafts(drafts: ReceivableDraft[], lang: Lang): ReceivableItem[] {
   return drafts.map((d) => ({
     id: d.id,
     label: d.label,
     day: /^\d+$/.test(d.day.trim()) ? Number(d.day.trim()) : Number.NaN,
-    amount: d.amount.trim(),
+    amount: normalizeAmountInput(d.amount, lang),
   }));
 }
 
@@ -170,6 +198,7 @@ function buildFactSheet(
 }
 
 function scenarioStatusLabel(sc: ScenarioResult, lang: Lang): string {
+  const fmt = (n: bigint) => fmtAmount(n, lang);
   if (lang === "tr") {
     if (sc.unavoidable > 0n) {
       return `Kaçınılmaz nakit açığı: ${fmt(sc.unavoidable)} USDC`;
@@ -207,7 +236,15 @@ function recommendationBadge(rec: AiAssistantReply["recommendation"], lang: Lang
 
 export default function Planner(ids: { contractId: string; assetContractId: string }) {
   const { lang, t } = useUiPreferences();
+  const fmt = (n: bigint) => fmtAmount(n, lang);
   const [x, setX] = useState<Inputs>(SAMPLE_INPUTS);
+  const amounts = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(x).map(([key, raw]) => [key, normalizeAmountInput(raw, lang)]),
+      ) as Inputs,
+    [x, lang],
+  );
   const [source, setSource] = useState<"manual" | "reading" | "invalid" | "imported">("manual");
 
   const [reconcileState, setReconcileState] = useState<"none" | "reading" | "invalid" | "imported">(
@@ -305,7 +342,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
           ? err.message
           : t(
               "Invalid Payment Review JSON. Export a verified Float402 Testnet report up to 256 KB.",
-              "Geçersiz Ödeme İnceleme JSON dosyası. En fazla 256 KB boyutunda doğrulanmış bir Float402 Testnet raporu yükleyin.",
+              "Geçersiz Fatura İnceleme JSON dosyası. En fazla 256 KB boyutunda doğrulanmış bir Float402 Testnet raporu yükleyin.",
             ),
       );
     }
@@ -354,9 +391,9 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
 
   const planResult = useMemo<{ plan: ForecastResult | null; error: string | null }>(() => {
     try {
-      const parsedReceivables = parseReceivableDrafts(receivables);
+      const parsedReceivables = parseReceivableDrafts(receivables, lang);
       const plan = forecastCashFlow({
-        ...x,
+        ...amounts,
         reconcileImmediateStroops: reconcileSummary?.reservedStroops ?? 0n,
         receivables: parsedReceivables,
       });
@@ -367,12 +404,13 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
         error:
           err instanceof Error && err.message
             ? err.message
-            : "Check all fields. Use 0 or positive amounts up to 12 digits with 7 decimals.",
+            : "Invalid plan inputs.",
       };
     }
-  }, [x, reconcileSummary, receivables]);
+  }, [amounts, lang, reconcileSummary, receivables]);
 
   const plan = planResult.plan;
+  const fieldError = planResult.error ? parseForecastError(planResult.error) : null;
   const blocked =
     source === "invalid" ||
     source === "reading" ||
@@ -381,8 +419,8 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
 
   const factSheet = useMemo(() => {
     if (!plan) return null;
-    return buildFactSheet(x, plan, reconcileSummary, receivables.length);
-  }, [x, plan, reconcileSummary, receivables.length]);
+    return buildFactSheet(amounts, plan, reconcileSummary, receivables.length);
+  }, [amounts, plan, reconcileSummary, receivables.length]);
 
   const factSnapshot = useMemo(() => (factSheet ? JSON.stringify(factSheet) : ""), [factSheet]);
 
@@ -551,7 +589,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
           <p>
             {t(
               "Stress-test 30 days of company bills, payroll, and AI agent budgets with all DeFi withdrawals frozen. Import verified Payment Review reports, compare zero-inflow vs expected receivables, and audit locally. No wallet access or transfers.",
-              "Tüm DeFi çekimleri dondurulmuşken 30 günlük şirket faturalarını, maaşları ve AI ajan bütçelerini stres testinden geçirin. Doğrulanmış Ödeme İnceleme raporlarını içe aktarın, girişsiz senaryo ile beklenen tahsilatları karşılaştırın ve yerelde denetleyin. Cüzdan erişimi veya transfer yoktur.",
+              "Tüm DeFi çekimleri dondurulmuşken 30 günlük şirket faturalarını, maaşları ve AI ajan bütçelerini stres testinden geçirin. Doğrulanmış Fatura İnceleme raporlarını içe aktarın, girişsiz senaryo ile beklenen tahsilatları karşılaştırın ve yerelde denetleyin. Cüzdan erişimi veya transfer yoktur.",
             )}
           </p>
         </div>
@@ -562,18 +600,14 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
               <p role="alert">
                 {t(
                   "Results paused until all imported Sandbox mission and Payment Review files pass validation.",
-                  "İçe aktarılan tüm Kural Deneme Alanı görev ve Ödeme İnceleme dosyaları doğrulamadan geçene kadar sonuçlar duraklatıldı.",
+                  "İçe aktarılan tüm Kural Deneme Alanı görev ve Fatura İnceleme dosyaları doğrulamadan geçene kadar sonuçlar duraklatıldı.",
                 )}
               </p>
             </section>
           ) : !plan || !factSheet || !deterministicBrief ? (
             <section className={s.card}>
               <p role="alert">
-                {planResult.error ??
-                  t(
-                    "Check all fields. Use 0 or positive amounts up to 12 digits with 7 decimals. Rates accept 0–100 with 2 decimals.",
-                    "Tüm alanları kontrol edin. En fazla 12 basamak ve 7 ondalıklı 0 veya pozitif tutarlar girin. Oranlar 2 ondalıklı 0–100 aralığında olmalıdır.",
-                  )}
+                {explainPlanError(planResult.error, lang)}
               </p>
             </section>
           ) : (
@@ -608,13 +642,17 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
               </p>
               <div className={s.bar} aria-hidden="true">
                 {[
-                  plan.committed,
-                  ...(extraShock > 0n ? [extraShock] : []),
-                  plan.buffer,
-                  plan.safeDeployable +
-                    (plan.safeDeployable > 0n ? plan.zeroInflow.upfront : 0n),
-                ].map((n, i) => (
-                  <i key={i} style={{ flexGrow: String(n > 0n ? n : 0n) }} />
+                  { kind: "committed", n: plan.committed },
+                  ...(extraShock > 0n ? [{ kind: "shock", n: extraShock }] : []),
+                  { kind: "buffer", n: plan.buffer },
+                  {
+                    kind: "deployable",
+                    n:
+                      plan.safeDeployable +
+                      (plan.safeDeployable > 0n ? plan.zeroInflow.upfront : 0n),
+                  },
+                ].map(({ kind, n }) => (
+                  <i key={kind} data-kind={kind} style={{ flexGrow: String(n > 0n ? n : 0n) }} />
                 ))}
               </div>
               <div className={s.line}>
@@ -627,7 +665,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
                   {fmt(plan.committed)}
                 </small>
                 {extraShock > 0n && (
-                  <small>
+                  <small data-kind="shock">
                     {t("Unexpected bill", "Beklenmeyen gider")}
                     <br />
                     {fmt(extraShock)}
@@ -717,11 +755,17 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
                       inputMode="decimal"
                       value={x[k]}
                       disabled={k === "agents" && source !== "manual"}
+                      aria-invalid={fieldError?.row === null && fieldError.field === k}
                       onChange={(e) => {
                         setX({ ...x, [k]: e.target.value });
                         invalidateAi();
                       }}
                     />
+                    {fieldError?.row === null && fieldError.field === k && (
+                      <small className={s.fieldError} data-testid="plan-field-error">
+                        {explainPlanError(planResult.error, lang)}
+                      </small>
+                    )}
                   </label>
                 ))}
               </div>
@@ -1029,7 +1073,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
               <p>
                 {t(
                   "Import a Sandbox mission budget or a verified Payment Review report locally. Files are checked in-browser and never uploaded.",
-                  "Bir Kural Deneme Alanı görev bütçesini veya doğrulanmış bir Ödeme İnceleme raporunu yerelde içe aktarın. Dosyalar tarayıcıda denetlenir ve asla yüklenmez.",
+                  "Bir Kural Deneme Alanı görev bütçesini veya doğrulanmış bir Fatura İnceleme raporunu yerelde içe aktarın. Dosyalar tarayıcıda denetlenir ve asla yüklenmez.",
                 )}
               </p>
 
@@ -1093,7 +1137,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
 
               <div className={s.import}>
                 <strong>
-                  {t("Import Payment Review report", "Ödeme İnceleme raporu içe aktar")}
+                  {t("Import Payment Review report", "Fatura İnceleme raporu içe aktar")}
                 </strong>
                 <p className={s.compactDesc}>
                   {t(
@@ -1106,7 +1150,7 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
                   <p>
                     {t(
                       "Load an exported Float402 Testnet Payment Review JSON (up to 256 KB). Settled & reviewed rows are excluded from future outflows; unconfirmed rows are reserved immediately at Day 0.",
-                      "Dışa aktarılan bir Float402 Testnet Ödeme İnceleme JSON dosyası yükleyin (en fazla 256 KB). Tamamlanan ve incelenen satırlar gelecek çıkışlardan hariç tutulur; doğrulanmamış satırlar 0. günde hemen ayrılır.",
+                      "Dışa aktarılan bir Float402 Testnet Fatura İnceleme JSON dosyası yükleyin (en fazla 256 KB). Tamamlanan ve incelenen satırlar gelecek çıkışlardan hariç tutulur; doğrulanmamış satırlar 0. günde hemen ayrılır.",
                     )}
                   </p>
                 </details>

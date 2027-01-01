@@ -241,10 +241,8 @@ export default function CfoMissionReceipt({
       <div className={r.headerRow}>
         <div className={r.headerText}>
           <p className={r.eyebrow}>
-            {t(
-              "Executive Treasury Reconciliation · Stellar Testnet MissionVault v2",
-              "Yönetici Hazine Mutabakatı · Stellar Testnet MissionVault v2",
-            )}
+            {t("Executive Treasury Reconciliation", "Yönetici Hazine Mutabakatı")} ·{" "}
+            <span lang="en">Stellar Testnet MissionVault v2</span>
           </p>
           <h2 id="cfo-receipt-heading" className={r.title}>
             {t("4. CFO Mission Receipt & Audit Export", "4. CFO Görev Makbuzu ve Denetim Çıktısı")}

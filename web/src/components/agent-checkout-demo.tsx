@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MissionShell } from "@/components/mission-shell";
 import { tx, type Lang } from "@/lib/i18n";
@@ -1503,8 +1504,8 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               <h2 className={s.bandTitle}>
                 {connStatus === "hosted_offline"
                   ? t(
-                      `Hosted Origin (${browserHostname}) — Run Locally on Loopback`,
-                      `Genel Sunucu (${browserHostname}) — Yerel Geri Döngüde Çalıştırın`,
+                      "Preview only on this website — the interactive demo runs on your computer",
+                      "Bu sitede yalnızca önizleme — etkileşimli demo kendi bilgisayarınızda çalışır",
                     )
                   : connStatus === "checking"
                     ? t(
@@ -1543,6 +1544,19 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 <span className={s.mono}>({localizeConnError(connError, lang)})</span>
               ) : null}
             </p>
+
+            {connStatus === "hosted_offline" && (
+              <p style={{ margin: "0.7rem 0 0", fontSize: "0.9rem" }} data-testid="checkout-hosted-note">
+                {t(
+                  "No payment is made or simulated on this page. To try spending rules right now in your browser, open the ",
+                  "Bu sayfada ödeme yapılmaz ve simüle edilmez. Harcama kurallarını şimdi tarayıcınızda denemek için ",
+                )}
+                <Link href="/sandbox" style={{ fontWeight: 700, textDecoration: "underline" }}>
+                  {t("Policy Sandbox simulation", "Kural Deneme Alanı simülasyonunu")}
+                </Link>
+                {t(".", " açın.")}
+              </p>
+            )}
 
             <div className={s.cliGridTwo}>
               <div className={s.cliTermBox}>

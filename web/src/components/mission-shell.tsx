@@ -110,6 +110,12 @@ function DrawerGroup({
 
 export function MissionShell({ active, rightSlot }: MissionShellProps) {
   const { lang, setLang, mode, setMode, t } = useUiPreferences();
+
+  function switchMode(next: "basic" | "advanced") {
+    setMode(next);
+    // Basic and advanced home are different pages; start the new one at its top.
+    if (active === "overview" && next !== mode) window.scrollTo({ top: 0, behavior: "instant" });
+  }
   const [menuOpen, setMenuOpen] = useState(false);
   const [guideDismissed, setGuideDismissed] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -339,7 +345,7 @@ export function MissionShell({ active, rightSlot }: MissionShellProps) {
             className={s.segBtn}
             data-testid="mode-basic"
             aria-pressed={mode === "basic"}
-            onClick={() => setMode("basic")}
+            onClick={() => switchMode("basic")}
           >
             {t("Basic", "Basit")}
           </button>
@@ -348,7 +354,7 @@ export function MissionShell({ active, rightSlot }: MissionShellProps) {
             className={s.segBtn}
             data-testid="mode-advanced"
             aria-pressed={mode === "advanced"}
-            onClick={() => setMode("advanced")}
+            onClick={() => switchMode("advanced")}
           >
             {t("Advanced", "İleri")}
           </button>

@@ -408,7 +408,9 @@ export default function MissionControl({
   historicalTransferTotalStroops,
   initialLive,
 }: MissionControlProps) {
-  const { lang, t } = useUiPreferences();
+  const { lang, mode, t } = useUiPreferences();
+  const basic = mode === "basic";
+  const [techOpen, setTechOpen] = useState(false);
   const [activeStageNum, setActiveStageNum] = useState<StageNumber>(5);
   const staticEvidence = useMemo(() => getStaticEvidence(), []);
   const pinned = staticEvidence.initialSnapshot;
@@ -449,6 +451,59 @@ export default function MissionControl({
   useEffect(() => {
     void refreshFromRpc();
   }, [refreshFromRpc]);
+
+  // Deep links such as /panel#denials point inside the folded technical section.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!["tree", "ledger", "denials"].includes(id)) return;
+    setTechOpen(true);
+    const frame = window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
+  const fundTx = confirmedTxs.find((tx) => tx.actor === "owner" && tx.amountStroops === "10000000");
+  const firstPayTx = confirmedTxs.find((tx) => tx.stage.startsWith("2"));
+  const closeTx = confirmedTxs.find((tx) => tx.stage.startsWith("5"));
+  const plainSteps: { title: string; body: string; txHash?: string }[] = [
+    {
+      title: t("The Owner sets the rules", "Şirket Sahibi kuralları koyar"),
+      body: t(
+        "Approves which AI agent may pay which vendor, then locks 1.00 USDC in the vault.",
+        "Hangi AI ajanın hangi tedarikçiye ödeyebileceğini onaylar ve kasaya 1.00 USDC kilitler.",
+      ),
+      txHash: fundTx?.txHash,
+    },
+    {
+      title: t("The Manager hands out budgets", "Yönetici bütçe dağıtır"),
+      body: t(
+        "0.40 USDC for Research and 0.30 USDC for Vision. The Manager cannot withdraw anything.",
+        "Araştırma ajanına 0.40, Görsel ajana 0.30 USDC. Yönetici hiçbir tutarı çekemez.",
+      ),
+    },
+    {
+      title: t("Agents pay approved vendors", "Ajanlar onaylı tedarikçilere öder"),
+      body: t(
+        "Three payments, 0.30 USDC in total.",
+        "Üç ödeme, toplam 0.30 USDC.",
+      ),
+      txHash: firstPayTx?.txHash,
+    },
+    {
+      title: t("Rule-breaking attempts are stopped", "Kural dışı denemeler durdurulur"),
+      body: t(
+        "Overspending, a wrong vendor and an unapproved pair were refused. No money moved.",
+        "Limit aşımı, yanlış tedarikçi ve onaysız eşleşme reddedildi. Para hareket etmedi.",
+      ),
+    },
+    {
+      title: t("The Owner closes the vault", "Şirket Sahibi kasayı kapatır"),
+      body: t(
+        "The unused 0.70 USDC returns to the company.",
+        "Kullanılmayan 0.70 USDC şirkete döner.",
+      ),
+      txHash: closeTx?.txHash,
+    },
+  ];
 
   const stage = stages.find((st) => st.stage === activeStageNum) ?? stages[4];
   const cs = live.contractStatus;
@@ -566,6 +621,23 @@ export default function MissionControl({
               "Stellar Hacks: Full Orbit 2026 · Şirket Sahibi İzin Listeli AI Hazine",
             )}
           </p>
+          {basic ? (
+            <>
+              <h1 className={s.heroH1}>
+                {t(
+                  "1.00 USDC went in, 0.30 was spent, 0.70 came back",
+                  "1.00 USDC girdi, 0.30 harcandı, 0.70 geri döndü",
+                )}
+              </h1>
+              <p className={s.heroLede}>
+                {t(
+                  "A completed run on Stellar Testnet: AI agents paid only approved vendors within their limits. The payments can be checked on a public explorer.",
+                  "Stellar Testnet üzerinde tamamlanmış bir çalıştırma: AI ajanlar yalnız onaylı tedarikçilere, kendi limitleri içinde ödedi. Ödemeler herkese açık gezginden denetlenebilir.",
+                )}
+              </p>
+            </>
+          ) : (
+            <>
           <h1 className={s.heroH1}>
             {t(
               "Scoped spending authority for autonomous AI teams — enforced on Soroban",
@@ -585,6 +657,8 @@ export default function MissionControl({
               "izin listesini yönetir; Yönetici, çekim yetkisi olmadan yalnızca onaylı çiftlere limitli tahsisler yapar; çalışanlar izole Testnet anahtarlarıyla doğrudan imzalar.",
             )}
           </p>
+            </>
+          )}
         </div>
 
         <div className={s.rpcBox}>
@@ -596,9 +670,24 @@ export default function MissionControl({
           >
             {loadingRpc
               ? t("Querying Soroban RPC…", "Soroban RPC sorgulanıyor…")
-              : t("Refresh Live Soroban RPC", "Canlı Soroban RPC'yi Yenile")}
+              : basic
+                ? t("Check live again", "Yeniden canlı kontrol et")
+                : t("Refresh Live Soroban RPC", "Canlı Soroban RPC'yi Yenile")}
           </button>
-          <div className={`${s.rpcMeta} ${s.mono}`}>
+          {basic && (
+            <div className={s.rpcMeta} data-testid="panel-plain-status">
+              {loadingRpc
+                ? t("Checking Stellar Testnet…", "Stellar Testnet kontrol ediliyor…")
+                : isLiveVerified
+                  ? t("Checked live on Stellar Testnet just now.", "Az önce Stellar Testnet üzerinde canlı kontrol edildi.")
+                  : isCachedVerified
+                    ? t("Checked on Stellar Testnet moments ago.", "Kısa süre önce Stellar Testnet üzerinde kontrol edildi.")
+                    : isVerificationFailed
+                      ? t("The live check failed; do not rely on these figures.", "Canlı kontrol başarısız; bu rakamlara güvenmeyin.")
+                      : t("Live check unavailable; showing the recorded run.", "Canlı kontrol yapılamadı; kayıtlı çalıştırma gösteriliyor.")}
+            </div>
+          )}
+          <div className={`${s.rpcMeta} ${s.mono}`} hidden={basic}>
             {t("Read-Only RPC", "Salt Okunur RPC")} ·{" "}
             {isLiveVerified
               ? t(
@@ -668,6 +757,51 @@ export default function MissionControl({
         </div>
       )}
 
+      {basic && (
+        <section className={s.plainSummary} data-testid="panel-plain-summary" aria-label={t("Plain summary", "Sade özet")}>
+          <div className={s.plainTotals}>
+            {[
+              { label: t("Locked", "Kilitlenen"), value: cs?.funded },
+              { label: t("Spent by agents", "Ajanların harcadığı"), value: cs?.spent },
+              { label: t("Returned to company", "Şirkete dönen"), value: cs?.refunded },
+            ].map(({ label, value }) => (
+              <div key={label} className={s.plainTotal}>
+                <span>{label}</span>
+                <strong>
+                  {value === undefined
+                    ? t("Not verified", "Doğrulanmadı")
+                    : `${stroopsToDecimal(BigInt(value))} ${assetSymbol}`}
+                </strong>
+              </div>
+            ))}
+          </div>
+          <ol className={s.plainSteps}>
+            {plainSteps.map((step) => (
+              <li key={step.title}>
+                <strong>{step.title}</strong>
+                <span>{step.body}</span>
+                {step.txHash && (
+                  <a className={s.txLink} href={`${explorerBase}/tx/${step.txHash}`} target="_blank" rel="noreferrer">
+                    {t("See it on the explorer ↗", "Gezginde gör ↗")}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <details
+        className={basic ? s.techDetails : s.techOpen}
+        open={!basic || techOpen}
+        onToggle={(event) => {
+          if (basic) setTechOpen(event.currentTarget.open);
+        }}
+        data-testid="panel-technical"
+      >
+        <summary hidden={!basic}>
+          {t("Technical proof: contract, transactions and rejected attempts", "Teknik kanıt: sözleşme, işlemler ve reddedilen denemeler")}
+        </summary>
       {/* SECTION 1: RPC VERIFICATION */}
       <section className={s.provenanceBand} aria-label={t("RPC Verification", "RPC Doğrulama")}>
         <div className={s.bandHeader}>
@@ -1028,7 +1162,7 @@ export default function MissionControl({
               </div>
               <div className={s.nodeMetrics}>
                 <div>
-                  <small>{t("MissionVault Balance", "MissionVault Bakiyesi")}</small>
+                  <small><span lang="en">MissionVault</span> {t("Balance", "Bakiyesi")}</small>
                   <b className={s.mono}>{formatAssetAmount(stage.vaultBalance, assetSymbol)}</b>
                 </div>
                 <div>
@@ -1149,7 +1283,7 @@ export default function MissionControl({
 
       {/* SECTION 3: RECORDED TRANSACTIONS & BLOCKED ATTEMPTS */}
       <section aria-label={t("Recorded Transactions and Blocked Attempts", "Kayıtlı İşlemler ve Engellenen Denemeler")}>
-        <div className={s.bandHeader} style={{ marginBottom: "14px" }}>
+        <div className={s.bandHeader} style={{ marginTop: "1.6rem", marginBottom: "14px" }}>
           <h2 className={s.bandTitle}>
             {t(
               "3. Recorded Transactions & Blocked Attempts",
@@ -1392,6 +1526,7 @@ export default function MissionControl({
         </div>
       </div>
       </section>
+      </details>
 
       <CfoMissionReceipt
         staticEvidence={staticEvidence}

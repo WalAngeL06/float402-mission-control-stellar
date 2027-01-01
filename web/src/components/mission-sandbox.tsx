@@ -2,6 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { pickText, tx, type Lang, type LocalizedText } from "@/lib/i18n";
+import {
+  localizeDecisionMessage,
+  missionDisplayStatus,
+  type MissionDisplayStatus,
+} from "@/lib/sandbox/decision-i18n";
 import { useUiPreferences } from "@/lib/ui-preferences";
 import {
   computeGrantView,
@@ -124,9 +129,10 @@ function makeDeterministicInvoiceHex(seq: number): string {
   return hex;
 }
 
-function missionStatusLabel(status: number, lang: Lang): string {
-  if (status === 1) return tx(lang, "ACTIVE", "AKTİF");
-  if (status === 2) return tx(lang, "CLOSED", "KAPALI");
+function missionStatusLabel(status: MissionDisplayStatus, lang: Lang): string {
+  if (status === "active") return tx(lang, "ACTIVE", "AKTİF");
+  if (status === "expired") return tx(lang, "EXPIRED", "SÜRESİ DOLDU");
+  if (status === "closed") return tx(lang, "CLOSED", "KAPALI");
   return tx(lang, "UNFUNDED", "FONLANMADI");
 }
 
@@ -384,7 +390,10 @@ function decisionToLogEntry(
     actionLabel,
     actorLabel: actorDisplayName(sourceAccount, props.actors, props.contractId),
     sourceAccountLabel: shortAddr(sourceAccount),
-    message: decision.message,
+    message: {
+      en: decision.message,
+      tr: localizeDecisionMessage(decision.message, decision.contractError?.code ?? null, "tr"),
+    },
     affectedSummary,
     postCloseRefundSummary,
     timestampUtc: formatEpochUtc(decision.state.now),
@@ -1467,7 +1476,8 @@ export default function MissionSandbox(props: MissionSandboxProps) {
     newGrantVendorChoice === "__custom__" ? customGrantVendor.trim() : newGrantVendorChoice;
 
   const refundablePreview = state.unlocked + state.activeAllocated;
-  const missionLabel = missionStatusLabel(state.status, lang);
+  const displayStatus = missionDisplayStatus(state.status, state.now, state.missionExpiry);
+  const missionLabel = missionStatusLabel(displayStatus, lang);
   const currentInvoiceSuggestion = makeDeterministicInvoiceHex(session.invoiceSeq);
 
   return (
@@ -1697,9 +1707,9 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             </h2>
             <span
               className={`${s.roleTag} ${
-                state.status === 1
+                displayStatus === "active"
                   ? s.roleTagTeal
-                  : state.status === 2
+                  : displayStatus === "expired" || displayStatus === "closed"
                     ? s.roleTagAmber
                     : s.roleTagMuted
               }`}
@@ -1709,7 +1719,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           </div>
           <span className={`${s.bandMeta} ${s.mono}`}>
             {t(
-              `${state.grantCount}/${MAX_GRANTS} lifetime grants · ${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} approved pairs · ${state.paidInvoices.length} paid invoices`,
+              `${state.grantCount}/${MAX_GRANTS} lifetime grants · ${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} approved pairs · ${state.paidInvoices.length} paid ${state.paidInvoices.length === 1 ? "invoice" : "invoices"}`,
               `${state.grantCount}/${MAX_GRANTS} toplam tahsis · ${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} onaylı çift · ${state.paidInvoices.length} ödenmiş fatura`,
             )}
           </span>
@@ -1720,8 +1730,13 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             <div className={s.kpiLabel}>{t("Mission Status", "Görev Durumu")}</div>
             <div
               className={`${s.kpiValue} ${s.mono} ${
-                state.status === 1 ? s.valTeal : state.status === 2 ? s.valAmber : ""
+                displayStatus === "active"
+                  ? s.valTeal
+                  : displayStatus === "unfunded"
+                    ? ""
+                    : s.valAmber
               }`}
+              data-testid="sandbox-mission-status"
             >
               {missionLabel}
             </div>
@@ -1775,10 +1790,11 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               : t("INVARIANT MISMATCH", "MUHASEBE DENGESİ UYUŞMAZLIĞI")}
           </span>
           <span className={`${s.invariantEq} ${s.mono}`}>
-            funded ({formatStroopsToDecimal(state.funded)}) == spent (
-            {formatStroopsToDecimal(state.spent)}) + unlocked (
-            {formatStroopsToDecimal(state.unlocked)}) + active_allocated (
-            {formatStroopsToDecimal(state.activeAllocated)}) + refunded (
+            {t("funded", "yatırılan")} ({formatStroopsToDecimal(state.funded)}) =={" "}
+            {t("spent", "harcanan")} ({formatStroopsToDecimal(state.spent)}) +{" "}
+            {t("unlocked", "serbest")} ({formatStroopsToDecimal(state.unlocked)}) +{" "}
+            {t("active_allocated", "aktif tahsis")} (
+            {formatStroopsToDecimal(state.activeAllocated)}) + {t("refunded", "iade")} (
             {formatStroopsToDecimal(state.refunded)})
           </span>
         </div>
@@ -2405,7 +2421,9 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                 <div className={s.formGridThree}>
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-id-input">
-                      grant_id (^[A-Za-z0-9_]&#123;1,32&#125;$)
+                      <span lang="en" style={{ textTransform: "none" }}>
+                        grant_id (^[A-Za-z0-9_]&#123;1,32&#125;$)
+                      </span>
                     </label>
                     <input
                       id="grant-id-input"

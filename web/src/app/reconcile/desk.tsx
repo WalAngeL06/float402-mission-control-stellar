@@ -180,7 +180,7 @@ export default function ReviewDesk({payments:history,explorer,contract,asset}:{
       <span className={s.statusTag}>
         STELLAR TESTNET · {watch ? t("RPC CHECK", "RPC KONTROLÜ") : t("HISTORICAL", "TARİHSEL")}
       </span>
-      <h1>{t("Payment review", "Ödeme İnceleme")}</h1>
+      <h1>{t("Payment review", "Fatura İnceleme")}</h1>
       <p>
         {t(
           "Check USDC payments from one MissionVault. No transfers or accounting entries. Editing rows returns to historical mode.",
@@ -338,7 +338,7 @@ export default function ReviewDesk({payments:history,explorer,contract,asset}:{
     }}
   >
     <span>
-      <strong>{t("Read-Only Payment Review:", "Salt Okunur Ödeme İnceleme:")}</strong>{" "}
+      <strong>{t("Read-Only Payment Review:", "Salt Okunur Fatura İnceleme:")}</strong>{" "}
       {t(
         "No private keys, no signing, and no fund transfers. Verification runs strictly against Stellar Testnet RPC.",
         "Gizli anahtar, imzalama veya fon transferi yoktur. Doğrulama yalnızca Stellar Testnet RPC üzerinden yapılır.",

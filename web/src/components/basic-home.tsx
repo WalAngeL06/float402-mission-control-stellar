@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { localizeFormattedNumber } from "@/lib/i18n";
+import { localizeFormattedNumber, normalizeAmountInput } from "@/lib/i18n";
 import { calculate } from "@/lib/sandbox/treasury";
 import { formatAssetAmount, shareBps } from "@/lib/stellar/format";
 import { useUiPreferences } from "@/lib/ui-preferences";
@@ -131,11 +131,11 @@ export function BasicHome({
   const checkResult = useMemo(() => {
     try {
       const plan = calculate({
-        cash: cashInput.trim(),
+        cash: normalizeAmountInput(cashInput, lang),
         agents: "0",
-        payroll: billsInput.trim(),
+        payroll: normalizeAmountInput(billsInput, lang),
         invoice: "0",
-        buffer: cushionInput.trim(),
+        buffer: normalizeAmountInput(cushionInput, lang),
         shock: "0",
         rate: "0",
         fee: "0",
@@ -145,12 +145,25 @@ export function BasicHome({
     } catch {
       return { ok: false as const };
     }
-  }, [cashInput, billsInput, cushionInput]);
+  }, [cashInput, billsInput, cushionInput, lang]);
+
+  const invalidField = checkResult.ok
+    ? null
+    : [
+        { raw: cashInput, name: t("Cash you have now", "Şu anki nakdiniz") },
+        { raw: billsInput, name: t("Bills & payroll", "Fatura ve maaşlar") },
+        { raw: cushionInput, name: t("Emergency cushion", "Acil durum tamponu") },
+      ].find(({ raw }) => !/^(0|[1-9]\d{0,11})(\.\d{1,7})?$/.test(normalizeAmountInput(raw, lang)));
 
   function applyPreset(preset: CashPreset) {
     setCashInput(preset.cash);
     setBillsInput(preset.bills);
     setCushionInput(preset.cushion);
+  }
+
+  function switchToAdvanced() {
+    setMode("advanced");
+    window.scrollTo({ top: 0, behavior: "instant" }); // The advanced home is a different page; start it at its hero.
   }
 
   function openTreasuryAdvanced() {
@@ -224,11 +237,11 @@ export function BasicHome({
               <button
                 type="button"
                 className={s.advSwitchBtn}
-                onClick={() => setMode("advanced")}
+                onClick={switchToAdvanced}
               >
                 {t(
-                  "Switch to Advanced (All 8 Screens) →",
-                  "İleri Moda Geç (Tüm 8 Ekran) →",
+                  "Switch to Advanced (All Screens) →",
+                  "İleri Moda Geç (Tüm Ekranlar) →",
                 )}
               </button>
             </div>
@@ -557,10 +570,13 @@ export function BasicHome({
                       {t("Check your numbers", "Sayıları kontrol edin")}
                     </p>
                     <p className={s.verdictSub}>
-                      {t(
-                        "Enter zero or positive numbers (max 7 decimals).",
-                        "Sıfır veya pozitif sayı girin (en fazla 7 ondalık).",
-                      )}
+                      {invalidField ? `${invalidField.name}: ` : ""}
+                      {invalidField && invalidField.raw.trim() === ""
+                        ? t("this field is empty. Enter 0 or an amount.", "bu alan boş. 0 veya bir tutar girin.")
+                        : t(
+                            "enter zero or a positive number, for example 50,000 (max 7 decimals).",
+                            "sıfır veya pozitif bir sayı girin, örneğin 50.000 (en fazla 7 ondalık).",
+                          )}
                     </p>
                   </div>
                 ) : checkResult.plan.reserveGap > 0n ? (
@@ -774,7 +790,7 @@ export function BasicHome({
             </div>
 
             <aside className={s.advCard} aria-label={t("Advanced Mode overview", "İleri Mod özeti")}>
-              <span className={s.advCardTag}>{t("6 Pro Workspaces", "6 Profesyonel Çalışma Alanı")}</span>
+              <span className={s.advCardTag}>{t("6 Workspaces + Home & Guide", "6 Çalışma Alanı + Ana Sayfa ve Rehber")}</span>
               <h3 className={s.advCardTitle}>
                 {t("Ready for full Mission Control?", "Tam Kontrol Merkezi için hazır mısınız?")}
               </h3>
@@ -809,7 +825,7 @@ export function BasicHome({
                   type="button"
                   className={`${s.btn} ${s.btnLime}`}
                   data-testid="basic-switch-advanced"
-                  onClick={() => setMode("advanced")}
+                  onClick={switchToAdvanced}
                 >
                   {t("Switch to Advanced Mode", "İleri Moda Geç")}
                 </button>

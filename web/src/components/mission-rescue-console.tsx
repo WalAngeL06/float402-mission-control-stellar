@@ -124,7 +124,7 @@ function localizeRadar(
       headline:
         radar.verifiedArtifactCount > 0
           ? "Ödeme A (0.12) teslimatı doğrulanmadı; Ödeme B (0.10) Çıktı #1'i teslim etti"
-          : "Ödeme A (0.12) defterde tamamlandı; teslimat doğrulanmadı",
+          : "Ödeme A (0.12) simüle defterde tamamlandı; teslimat doğrulanmadı",
       detail:
         "Yukarı akış teslimat hatası 0.12 USDC'yi Ödendi · Teslimat Belirsiz olarak bırakır; Aynı Fatura uzlaştırması 0.00 ek çekimle #16 döndürür.",
     };

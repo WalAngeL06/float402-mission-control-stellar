@@ -704,3 +704,13 @@
     display: none !important;
   }
 }
+
+@media (max-width: 520px) {
+  .basicGuideBody {
+    display: none;
+  }
+
+  .basicGuideText {
+    flex: 0 0 auto;
+  }
+}
