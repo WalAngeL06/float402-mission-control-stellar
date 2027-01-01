@@ -78,7 +78,7 @@ flowchart LR
 | [`/reconcile`](https://float402-mission-control-stellar.vercel.app/reconcile) | **Payment Review** | `Live RPC + Local AI` | Browser-local PDF/OCR/CSV extraction + opt-in live Soroban RPC hash verification (`/api/mission/payments`) |
 | [`/treasury`](https://float402-mission-control-stellar.vercel.app/treasury) | **Treasury & DeFi** | `Local Plan + Live Pool RPC` | 30-day integer cash forecast + 3-tier zero-setup AI + live read-only Testnet Blend v2 / DeFindex pool guardrails & unsigned simulation |
 | [`/sandbox`](https://float402-mission-control-stellar.vercel.app/sandbox) | **Policy Sandbox** | `Local Simulation` | Browser-local rule engine + side-by-side `Policy A vs B` compare + unsigned Testnet manifest export |
-| [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout) | **Agent Checkout** | `Local Simulation (402)` | Loopback-only (`127.0.0.1:4021`) HTTP 402 → SVG flow (`x402Compliant: false`); non-interactive on hosted Vercel & excluded from `/panel` CFO receipts |
+| [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout) | **Agent Checkout** | `Local Simulation (402)` | Simulated HTTP 402 → SVG flow (`x402Compliant: false`); runs inside the browser on hosted Vercel, or against a local server (`127.0.0.1:4021`); excluded from `/panel` CFO receipts |
 | [`/rescue`](https://float402-mission-control-stellar.vercel.app/rescue) | **Mission Rescue** | `Local Simulation` | Deterministic 9-stage (`0.32 / 0.68`) vendor failover drill, isolated from the historical `0.30 / 0.70` Testnet proof |
 
 ---
@@ -249,7 +249,7 @@ flowchart LR
 | [`/reconcile`](https://float402-mission-control-stellar.vercel.app/reconcile?lang=tr) | **Fatura İnceleme** | `Canlı RPC + Yerel AI` | Tarayıcı içi PDF/OCR/CSV okuma + isteğe bağlı canlı Testnet RPC hash doğrulaması |
 | [`/treasury`](https://float402-mission-control-stellar.vercel.app/treasury?lang=tr) | **Hazine Planı** | `Yerel Plan + Canlı Havuz RPC` | 30 günlük tam sayı nakit tahmini + 3 katmanlı sıfır kurulumlu AI + canlı Blend v2 / DeFindex havuz denetimi |
 | [`/sandbox`](https://float402-mission-control-stellar.vercel.app/sandbox?lang=tr) | **Kural Deneme Alanı** | `Yerel Simülasyon` | Tarayıcı içi kural motoru, A/B karşılaştırma ve imzasız Testnet kural dosyası çıktısı |
-| [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout?lang=tr) | **Ajan Ödeme Akışı** | `Yerel Simülasyon (402)` | Yalnız yerel (`127.0.0.1:4021`) HTTP 402 simülasyonu; canlı sitede etkileşimsizdir ve CFO makbuzundan hariç tutulur |
+| [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout?lang=tr) | **Ajan Ödeme Akışı** | `Yerel Simülasyon (402)` | HTTP 402 simülasyonu; canlı sitede tarayıcı içinde, bilgisayarınızda yerel sunucuyla (`127.0.0.1:4021`) çalışır ve CFO makbuzundan hariç tutulur |
 | [`/rescue`](https://float402-mission-control-stellar.vercel.app/rescue?lang=tr) | **Görev Kurtarma** | `Yerel Simülasyon` | Geçmiş `0.30 / 0.70` Testnet kanıtından bağımsız 9 aşamalı (`0.32 / 0.68`) tedarikçi geçiş tatbikatı |
 
 ---

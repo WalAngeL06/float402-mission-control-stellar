@@ -16,6 +16,8 @@ import { localizeFormattedNumber, normalizeAmountInput, type Lang } from "@/lib/
 import { useUiPreferences } from "@/lib/ui-preferences";
 import s from "./defi-guard.module.css";
 
+// Longer than the server's two 8s attempts; the button must never stay busy forever.
+const CLIENT_TIMEOUT_MS = 20_000;
 const STROOPS_PER_USDC = 10_000_000n;
 
 const TARGET_OPTIONS: { id: PoolTargetId; labelEn: string; labelTr: string }[] = [
@@ -333,6 +335,11 @@ export default function DefiGuardPanel({
 
     setLoading(true);
     setFetchError(null);
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CLIENT_TIMEOUT_MS);
 
     try {
       const res = await fetch(
@@ -365,10 +372,15 @@ export default function DefiGuardPanel({
       setSnapshot(data as PoolSnapshot);
       setNowMs(Date.now());
     } catch (err) {
-      if (controller.signal.aborted || reqSeqRef.current !== reqId) return;
+      if ((controller.signal.aborted && !timedOut) || reqSeqRef.current !== reqId) return;
       setSnapshot(null);
       setFetchError(
-        err instanceof Error && err.message
+        timedOut
+          ? t(
+              "Stellar Testnet did not answer in time. Press the button again.",
+              "Stellar Testnet zamanında yanıt vermedi. Düğmeye yeniden basın.",
+            )
+          : err instanceof Error && err.message
           ? err.message
           : t(
               "Soroban Testnet RPC inspection failed.",
@@ -376,6 +388,7 @@ export default function DefiGuardPanel({
             ),
       );
     } finally {
+      window.clearTimeout(timer);
       if (reqSeqRef.current === reqId) {
         setLoading(false);
       }

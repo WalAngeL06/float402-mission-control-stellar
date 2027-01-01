@@ -2,7 +2,7 @@
 
 import { MissionShell } from "@/components/mission-shell";
 import { useMemo, useRef, useState } from "react";
-import { missionBudget, type Inputs } from "@/lib/sandbox/treasury";
+import { missionBudget, readPlanInputs, type Inputs } from "@/lib/sandbox/treasury";
 import {
   forecastCashFlow,
   parseForecastError,
@@ -238,14 +238,8 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
   const { lang, t } = useUiPreferences();
   const fmt = (n: bigint) => fmtAmount(n, lang);
   const [x, setX] = useState<Inputs>(SAMPLE_INPUTS);
-  const amounts = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(x).map(([key, raw]) => [key, normalizeAmountInput(raw, lang)]),
-      ) as Inputs,
-    [x, lang],
-  );
   const [source, setSource] = useState<"manual" | "reading" | "invalid" | "imported">("manual");
+  const amounts = useMemo(() => readPlanInputs(x, lang, source === "imported"), [x, lang, source]);
 
   const [reconcileState, setReconcileState] = useState<"none" | "reading" | "invalid" | "imported">(
     "none",
@@ -753,7 +747,11 @@ export default function Planner(ids: { contractId: string; assetContractId: stri
                     {lang === "tr" ? FIELDS[k].tr : FIELDS[k].en}
                     <input
                       inputMode="decimal"
-                      value={x[k]}
+                      value={
+                        k === "agents" && source === "imported"
+                          ? localizeFormattedNumber(x[k], lang)
+                          : x[k]
+                      }
                       disabled={k === "agents" && source !== "manual"}
                       aria-invalid={fieldError?.row === null && fieldError.field === k}
                       onChange={(e) => {

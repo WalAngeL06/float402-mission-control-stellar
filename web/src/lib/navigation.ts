@@ -239,14 +239,14 @@ export const MISSION_ROUTES: readonly MissionRoute[] = [
     trustMode: "Local Simulation (402)",
     trustModeTr: "Yerel Simülasyon (402)",
     trustDetail:
-      "Local loopback HTTP 402 demo server (127.0.0.1:4021), isolated from live CFO receipts and non-interactive on hosted previews.",
+      "HTTP 402 checkout simulation, isolated from live CFO receipts. Runs in your browser here, or against a local server (127.0.0.1:4021) on your computer.",
     trustDetailTr:
-      "Canlı CFO makbuzlarından yalıtılmış yerel HTTP 402 demo sunucusu (127.0.0.1:4021); barındırılan önizlemelerde etkileşimsizdir.",
+      "Canlı CFO makbuzlarından yalıtılmış HTTP 402 ödeme simülasyonu. Burada tarayıcınızda, bilgisayarınızda ise yerel sunucuyla (127.0.0.1:4021) çalışır.",
     trustTone: "simulation",
     summary:
-      "HTTP 402 quote-and-settle agent checkout flow running strictly on a local loopback server with idempotency probes.",
+      "Simulated HTTP 402 quote-and-settle agent checkout flow with idempotency and tampering probes.",
     summaryTr:
-      "Yalnızca yerel sunucuda çalışan HTTP 402 teklif ve ödeme ajan akışı ile mükerrer işlem koruması kontrolleri.",
+      "Simüle edilen HTTP 402 teklif ve ödeme ajan akışı ile mükerrer işlem ve kurcalama kontrolleri.",
     basicGuideEn:
       "See how an AI agent receives an HTTP 402 quote and settles a bounded payment in an isolated local simulation.",
     basicGuideTr:

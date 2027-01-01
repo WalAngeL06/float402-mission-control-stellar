@@ -72,6 +72,7 @@ const MAX_RPC_BYTES = 1024 * 1024;
 const MAX_DISCOVERY_BYTES = 256 * 1024;
 const RPC_TIMEOUT_MS = 6_000;
 const DISCOVERY_TIMEOUT_MS = 6_000;
+const ATTEMPT_DEADLINE_MS = 8_000;
 const DEFINDEX_MAX_VAULTS = 6;
 const CACHE_TTL_MS = 15_000;
 const CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
@@ -844,10 +845,31 @@ async function inspectDefindexTestnet(
   }
 }
 
+/**
+ * A second, independent limit: on the hosted site AbortSignal.timeout() was seen not to fire, which
+ * left the request open. A held timer always settles.
+ */
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new DOMException("The live pool check did not finish in time.", "TimeoutError")),
+      ms,
+    );
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function inspectLivePool(opts: {
   target: PoolTargetId;
   includeSimulation?: boolean;
   fetchFn?: typeof fetch;
+  /** Hard limit for one attempt; tests shorten it. */
+  attemptDeadlineMs?: number;
 }): Promise<PoolSnapshot> {
   const fetchFn = opts.fetchFn ?? fetch;
   const includeSimulation = opts.includeSimulation === true;
@@ -862,9 +884,14 @@ export async function inspectLivePool(opts: {
     throw new Error("Unsupported pool target.");
   };
 
-  const first = await inspect();
+  const attempt = () => withDeadline(inspect(), opts.attemptDeadlineMs ?? ATTEMPT_DEADLINE_MS);
+
   // Testnet RPC is occasionally slow: retry once, then report the failure honestly.
-  return first.probeFailure === "no_answer" ? inspect() : first;
+  const first = await attempt().catch((err: unknown) => {
+    if (isNoAnswer(err)) return null;
+    throw err;
+  });
+  return first === null || first.probeFailure === "no_answer" ? attempt() : first;
 }
 
 type CacheEntry = {

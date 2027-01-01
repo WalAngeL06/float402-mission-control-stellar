@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MissionShell } from "@/components/mission-shell";
 import { tx, type Lang } from "@/lib/i18n";
@@ -19,12 +18,20 @@ import {
   type CheckoutRecoveryRecord,
   type ServerJobSummary,
 } from "@/lib/checkout/checkout-state";
+import { selectCheckoutFetch, type CheckoutFetch } from "@/lib/checkout/browser-checkout";
 import type { ActorKey, ActorInfo } from "@/lib/stellar/evidence";
 import { shortAddress, stroopsToDecimal } from "@/lib/stellar/format";
 import s from "@/app/checkout/checkout.module.css";
 
 const LOOPBACK_BASE_URL = "http://127.0.0.1:4021";
 const REQUEST_TIMEOUT_MS = 2500;
+
+// One engine per tab, so the simulated session survives moving between pages.
+let checkoutFetch: CheckoutFetch | null = null;
+function requireCheckoutFetch(): CheckoutFetch {
+  if (!checkoutFetch) throw new Error("Checkout engine is not ready.");
+  return checkoutFetch;
+}
 
 type AgentCheckoutDemoProps = {
   contractId: string;
@@ -130,7 +137,7 @@ type HttpLogEntry = {
   atUtc: string;
 };
 
-type ConnectionStatus = "checking" | "online" | "offline" | "hosted_offline";
+type ConnectionStatus = "checking" | "online" | "offline";
 
 function formatStroopsSafe(raw: string | undefined, symbol: string): string {
   if (!raw || !/^\d+$/.test(raw)) return `0.00 ${symbol}`;
@@ -227,11 +234,11 @@ function writeRecoveryToStorage(record: CheckoutRecoveryRecord | null): void {
   }
 }
 
-async function fetchLoopbackJson(path: string, init: RequestInit = {}) {
+async function fetchCheckoutJson(path: string, init: RequestInit = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(`${LOOPBACK_BASE_URL}${path}`, {
+    const res = await requireCheckoutFetch()(path, {
       ...init,
       signal: controller.signal,
       headers: {
@@ -249,6 +256,7 @@ async function fetchLoopbackJson(path: string, init: RequestInit = {}) {
 
 export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   const { lang, t } = useUiPreferences();
+  const { contractId, assetContractId, assetSymbol, actors } = props;
   const langRef = useRef<Lang>(lang);
   useEffect(() => {
     langRef.current = lang;
@@ -358,7 +366,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
       try {
-        const res = await fetch(`${LOOPBACK_BASE_URL}/api/jobs/${jobId}/artifact.svg`, {
+        const res = await requireCheckoutFetch()(`/api/jobs/${jobId}/artifact.svg`, {
           method: "GET",
           signal: controller.signal,
           headers: { Accept: "image/svg+xml" },
@@ -451,24 +459,20 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       if (host) setBrowserHostname(host);
       setOrigin(resolveLocalCheckoutOrigin(currentOrigin));
 
-      if (host && !isLoopbackBrowserHostname(host)) {
-        revokeArtifactUrl();
-        setLedgerState(null);
-        setServerSessionId(null);
-        setConnStatus("hosted_offline");
-        setConnError(
-          `Current page is hosted on "${host}". Local loopback checkout runs strictly on a local origin (e.g. http://127.0.0.1:3000/checkout) with local server 127.0.0.1:4021.`,
-        );
-        return;
-      }
+      checkoutFetch ??= selectCheckoutFetch(host, LOOPBACK_BASE_URL, {
+        contractId,
+        assetContractId,
+        assetSymbol,
+        actors,
+      });
 
       setConnStatus((prev) => (prev === "online" ? "online" : "checking"));
       try {
         const saved = readRecoveryFromStorage();
         const query = saved ? "?recoverJob=" + encodeURIComponent(saved.job.jobId) : "";
         const [healthRes, stateRes] = await Promise.all([
-          fetchLoopbackJson("/api/health", { method: "GET" }),
-          fetchLoopbackJson("/api/state" + query, { method: "GET" }),
+          fetchCheckoutJson("/api/health", { method: "GET" }),
+          fetchCheckoutJson("/api/state" + query, { method: "GET" }),
         ]);
         if (connection !== connectionVersion.current) return;
         if (!healthRes.ok || !stateRes.ok || !stateRes.data?.state) {
@@ -494,7 +498,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           let probedJob: ServerJobSummary | null = stateRes.data.recoveryJob ?? null;
           if (!probedJob && saved.sessionId === nextSessionId) {
             try {
-              const jobProbe = await fetchLoopbackJson(`/api/jobs/${saved.job.jobId}`, {
+              const jobProbe = await fetchCheckoutJson(`/api/jobs/${saved.job.jobId}`, {
                 method: "GET",
               });
               if (!jobProbe.ok && jobProbe.status !== 404) throw new Error("Lookup unavailable");
@@ -593,7 +597,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         );
       }
     },
-    [loadSettledArtifact, revokeArtifactUrl],
+    [loadSettledArtifact, revokeArtifactUrl, contractId, assetContractId, assetSymbol, actors],
   );
 
   useEffect(() => {
@@ -635,7 +639,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      const res = await fetchLoopbackJson("/api/jobs/chart", {
+      const res = await fetchCheckoutJson("/api/jobs/chart", {
         method: "POST",
         body: JSON.stringify({
           datasetId: selectedDataset,
@@ -758,7 +762,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
     let res;
     try {
-      res = await fetchLoopbackJson(`/api/jobs/${quote.jobId}/authorize`, {
+      res = await fetchCheckoutJson(`/api/jobs/${quote.jobId}/authorize`, {
         method: "POST",
         body: JSON.stringify(body),
       });
@@ -910,7 +914,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      const jobRes = await fetchLoopbackJson(`/api/jobs/${targetQuote.jobId}`, {
+      const jobRes = await fetchCheckoutJson(`/api/jobs/${targetQuote.jobId}`, {
         method: "GET",
       });
       if (Number.isSafeInteger(jobRes.data?.jobCount)) setJobCount(jobRes.data.jobCount);
@@ -1148,7 +1152,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           let rem = remaining;
           while (rem >= 1_200_000n) {
             const stepAmt = rem > 2_000_000n ? "2000000" : "1200000";
-            const stepQ = await fetchLoopbackJson("/api/jobs/chart", {
+            const stepQ = await fetchCheckoutJson("/api/jobs/chart", {
               method: "POST",
               body: JSON.stringify({ datasetId: selectedDataset, amountStroops: stepAmt }),
             });
@@ -1182,7 +1186,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         label = t("Wrong Actor: Manager (LOCAL_WRONG_ACTOR)", "Yanlış Aktör: Yönetici (LOCAL_WRONG_ACTOR)");
       }
 
-      const qRes = await fetchLoopbackJson("/api/jobs/chart", {
+      const qRes = await fetchCheckoutJson("/api/jobs/chart", {
         method: "POST",
         body: JSON.stringify(quotePayload),
       });
@@ -1219,7 +1223,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      const res = await fetchLoopbackJson("/api/jobs/chart", {
+      const res = await fetchCheckoutJson("/api/jobs/chart", {
         method: "POST",
         body: JSON.stringify({
           datasetId: selectedDataset,
@@ -1267,7 +1271,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      const res = await fetchLoopbackJson(endpoint, {
+      const res = await fetchCheckoutJson(endpoint, {
         method: "POST",
         body: JSON.stringify({}),
       });
@@ -1327,6 +1331,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
   const researchGrant = ledgerState?.grants.find((g) => g.grantId === "research");
   const isOnline = connStatus === "online" && ledgerState !== null;
+  const inBrowser = browserHostname !== "" && !isLoopbackBrowserHostname(browserHostname);
+  const engineLabel = inBrowser
+    ? t("in-browser simulation", "tarayıcı içi simülasyon")
+    : "127.0.0.1:4021";
   const quoteMatchesForm = !quoteEdited && doesQuoteMatchForm(activeQuote, {
     datasetId: selectedDataset,
     amountStroops: amountStroopsInput,
@@ -1344,6 +1352,37 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   const retryPrecheck = canRunIdempotentRetry(activeQuote, activeReceipt, recoveryRecord);
   const tamperPrecheck = canRunTamperedConflict(activeQuote, activeReceipt, recoveryRecord);
 
+  const localRunGuide = (
+            <div className={s.cliGridTwo}>
+              <div className={s.cliTermBox}>
+                <div>
+                  <strong>
+                    {t(
+                      "Terminal 1 — Local Checkout Server (127.0.0.1:4021)",
+                      "Terminal 1 — Yerel Ödeme Sunucusu (127.0.0.1:4021)",
+                    )}
+                  </strong>
+                </div>
+                <div className={s.mono}>npm ci</div>
+                <div className={s.mono}>npm run demo:agent-checkout</div>
+              </div>
+              <div className={s.cliTermBox}>
+                <div>
+                  <strong>
+                    {t(
+                      `Terminal 2 — Local Web UI (${origin}/checkout)`,
+                      `Terminal 2 — Yerel Web Arayüzü (${origin}/checkout)`,
+                    )}
+                  </strong>
+                </div>
+                <div className={s.mono}>cd web &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; npm run start</div>
+                <div className={s.mono}>
+                  {t(`Open: ${origin}/checkout`, `Açın: ${origin}/checkout`)}
+                </div>
+              </div>
+            </div>
+  );
+
   return (
     <>
       <MissionShell
@@ -1354,7 +1393,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               className={`${s.simPill} ${
                 connStatus === "online"
                   ? s.onlinePill
-                  : connStatus === "offline" || connStatus === "hosted_offline"
+                  : connStatus === "offline"
                     ? s.offlinePill
                     : ""
               }`}
@@ -1363,18 +1402,18 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 className={`${s.dot} ${
                   connStatus === "online"
                     ? s.dotOk
-                    : connStatus === "offline" || connStatus === "hosted_offline"
+                    : connStatus === "offline"
                       ? s.dotBrake
                       : s.dotAmber
                 }`}
               />
               {connStatus === "online"
-                ? t("LOOPBACK 127.0.0.1:4021 CONNECTED", "YEREL 127.0.0.1:4021 BAĞLI")
-                : connStatus === "hosted_offline"
-                  ? t("PUBLIC HOSTED MODE · RUN LOCALLY", "GENEL SUNUCU MODU · YERELDE ÇALIŞTIRIN")
-                  : connStatus === "offline"
-                    ? t("LOCAL SERVER OFFLINE", "YEREL SUNUCU ÇEVRİMDIŞI")
-                    : t("CHECKING 127.0.0.1:4021...", "127.0.0.1:4021 KONTROL EDİLİYOR...")}
+                ? inBrowser
+                  ? t("SIMULATION · RUNS IN THIS BROWSER", "SİMÜLASYON · BU TARAYICIDA ÇALIŞIR")
+                  : t("LOOPBACK 127.0.0.1:4021 CONNECTED", "YEREL 127.0.0.1:4021 BAĞLI")
+                : connStatus === "offline"
+                  ? t("LOCAL SERVER OFFLINE", "YEREL SUNUCU ÇEVRİMDIŞI")
+                  : t("STARTING...", "BAŞLATILIYOR...")}
             </span>
             <a
               className={`${s.contractChip} ${s.mono}`}
@@ -1410,7 +1449,12 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               {t("Technical Scope & Session Details", "Teknik Kapsam ve Oturum Ayrıntıları")}
             </summary>
             <p className={s.simBannerBody} style={{ marginTop: "6px" }}>
-              {lang === "tr" ? (
+              {inBrowser ? (
+                t(
+                  "The checkout engine runs inside this browser tab. It answers with the same status codes as the local HTTP server (402, 200, 403, 409), but no request leaves the page. Reloading starts a new session. It moves no real USDC, is not standard x402, and is excluded from the Testnet CFO receipt.",
+                  "Ödeme motoru bu tarayıcı sekmesinde çalışır. Yerel HTTP sunucusuyla aynı durum kodlarını (402, 200, 403, 409) verir ama sayfadan hiçbir istek çıkmaz. Sayfa yenilenince yeni oturum başlar. Gerçek USDC hareket etmez, standart x402 değildir ve Testnet CFO makbuzuna dahil edilmez.",
+                )
+              ) : lang === "tr" ? (
                 <>
                   Bu etkileşimli demo yalnızca yerel geri döngüde (
                   <span className={s.mono}>{origin}/checkout</span> →{" "}
@@ -1450,7 +1494,12 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               {t("Agent Service Checkout Demo", "Ajan Ödeme Akışı Demosu")}
             </h1>
             <p className={s.heroLede}>
-              {lang === "tr" ? (
+              {inBrowser ? (
+                t(
+                  "Ask for a chart, get a 402 price quote, let the policy approve the payment, and receive the SVG. Then try to cheat it. Everything is simulated in your browser; no real money moves.",
+                  "Bir grafik isteyin, 402 fiyat teklifini alın, ödemeyi kural motoru onaylasın ve SVG'yi teslim alın. Sonra sistemi kandırmayı deneyin. Her şey tarayıcınızda simüle edilir; gerçek para hareket etmez.",
+                )
+              ) : lang === "tr" ? (
                 <>
                   Yerel <span className={s.mono}>127.0.0.1:4021</span> sunucusuna karşı gerçek HTTP
                   402 ödeme isteğini, Araştırma Ajanı için Soroban kural yetkilendirmesini, iki
@@ -1475,7 +1524,9 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 disabled={busy}
                 onClick={() => void checkServerAndLoad()}
               >
-                {t("Refresh / Reconnect 127.0.0.1:4021", "127.0.0.1:4021 Yenile / Bağlan")}
+                {inBrowser
+                  ? t("Refresh Session State", "Oturum Durumunu Yenile")
+                  : t("Refresh / Reconnect 127.0.0.1:4021", "127.0.0.1:4021 Yenile / Bağlan")}
               </button>
               <button
                 type="button"
@@ -1502,90 +1553,28 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           >
             <div className={s.bandHeader}>
               <h2 className={s.bandTitle}>
-                {connStatus === "hosted_offline"
-                  ? t(
-                      "Preview only on this website — the interactive demo runs on your computer",
-                      "Bu sitede yalnızca önizleme — etkileşimli demo kendi bilgisayarınızda çalışır",
-                    )
-                  : connStatus === "checking"
-                    ? t(
-                        "Connecting to Local Checkout Server (127.0.0.1:4021)...",
-                        "Yerel Ödeme Sunucusuna Bağlanılıyor (127.0.0.1:4021)...",
-                      )
-                    : t(
-                        "Local Checkout Server Unreachable (127.0.0.1:4021)",
-                        "Yerel Ödeme Sunucusuna Ulaşılamıyor (127.0.0.1:4021)",
-                      )}
+                {connStatus === "checking"
+                  ? t("Starting the checkout demo...", "Ödeme demosu başlatılıyor...")
+                  : t(
+                      "Local Checkout Server Unreachable (127.0.0.1:4021)",
+                      "Yerel Ödeme Sunucusuna Ulaşılamıyor (127.0.0.1:4021)",
+                    )}
               </h2>
               <span className={`${s.badge} ${s.badgeBrake}`}>
                 {t("Zero Silent Browser Mock Fallback", "Sessiz Sahte Tarayıcı Verisi Yok")}
               </span>
             </div>
             <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-2)" }}>
-              {connStatus === "hosted_offline"
-                ? t(
-                    `Hosted origins never auto-connect to 127.0.0.1 or loosen CORS. Clone the repository, run the two commands below locally, and open ${origin}/checkout.`,
-                    `Genel sunucu adresleri asla otomatik olarak 127.0.0.1'e bağlanmaz veya CORS kuralını gevşetmez. Depoyu klonlayın, aşağıdaki iki komutu yerelde çalıştırın ve ${origin}/checkout adresini açın.`,
-                  )
-                : t(
-                    "Start the loopback-only checkout server and local Next.js app using the two terminal commands below, then click Retry Connection.",
-                    "Aşağıdaki iki terminal komutuyla yerel ödeme sunucusunu ve Next.js uygulamasını başlatın, ardından Bağlantıyı Yeniden Dene düğmesine tıklayın.",
-                  )}{" "}
-              {connStatus === "hosted_offline" && browserHostname ? (
-                <span className={s.mono}>
-                  (
-                  {t(
-                    `Current page is hosted on "${browserHostname}". Local loopback checkout runs strictly on a local origin with local server 127.0.0.1:4021.`,
-                    `Mevcut sayfa "${browserHostname}" üzerinde barındırılıyor. Yerel ödeme akışı yalnızca yerel 127.0.0.1:4021 sunucusuyla yerel adreste çalışır.`,
-                  )}
-                  )
-                </span>
-              ) : connError ? (
+              {t(
+                "Start the loopback-only checkout server and local Next.js app using the two terminal commands below, then click Retry Connection.",
+                "Aşağıdaki iki terminal komutuyla yerel ödeme sunucusunu ve Next.js uygulamasını başlatın, ardından Bağlantıyı Yeniden Dene düğmesine tıklayın.",
+              )}{" "}
+              {connError ? (
                 <span className={s.mono}>({localizeConnError(connError, lang)})</span>
               ) : null}
             </p>
 
-            {connStatus === "hosted_offline" && (
-              <p style={{ margin: "0.7rem 0 0", fontSize: "0.9rem" }} data-testid="checkout-hosted-note">
-                {t(
-                  "No payment is made or simulated on this page. To try spending rules right now in your browser, open the ",
-                  "Bu sayfada ödeme yapılmaz ve simüle edilmez. Harcama kurallarını şimdi tarayıcınızda denemek için ",
-                )}
-                <Link href="/sandbox" style={{ fontWeight: 700, textDecoration: "underline" }}>
-                  {t("Policy Sandbox simulation", "Kural Deneme Alanı simülasyonunu")}
-                </Link>
-                {t(".", " açın.")}
-              </p>
-            )}
-
-            <div className={s.cliGridTwo}>
-              <div className={s.cliTermBox}>
-                <div>
-                  <strong>
-                    {t(
-                      "Terminal 1 — Local Checkout Server (127.0.0.1:4021)",
-                      "Terminal 1 — Yerel Ödeme Sunucusu (127.0.0.1:4021)",
-                    )}
-                  </strong>
-                </div>
-                <div className={s.mono}>npm ci</div>
-                <div className={s.mono}>npm run demo:agent-checkout</div>
-              </div>
-              <div className={s.cliTermBox}>
-                <div>
-                  <strong>
-                    {t(
-                      `Terminal 2 — Local Web UI (${origin}/checkout)`,
-                      `Terminal 2 — Yerel Web Arayüzü (${origin}/checkout)`,
-                    )}
-                  </strong>
-                </div>
-                <div className={s.mono}>cd web &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; npm run start</div>
-                <div className={s.mono}>
-                  {t(`Open: ${origin}/checkout`, `Açın: ${origin}/checkout`)}
-                </div>
-              </div>
-            </div>
+            {localRunGuide}
 
             <div className={s.cliRow}>
               <button
@@ -1615,7 +1604,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               <button
                 type="button"
                 className={s.limeBtn}
-                disabled={busy || connStatus === "hosted_offline"}
+                disabled={busy}
                 onClick={() => void checkServerAndLoad()}
               >
                 {connStatus === "checking"
@@ -1633,8 +1622,8 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               <div className={s.bandHeader}>
                 <h3 className={s.bandTitle}>
                   {t(
-                    `Static Flow Preview (${connStatus === "hosted_offline" ? "Public Hosted Showcase" : "Local Server Offline"} — Non-Interactive)`,
-                    `Statik Akış Önizlemesi (${connStatus === "hosted_offline" ? "Genel Sunucu Vitrin Modu" : "Yerel Sunucu Çevrimdışı"} — Etkileşimsiz)`,
+                    "Static Flow Preview (Local Server Offline — Non-Interactive)",
+                    "Statik Akış Önizlemesi (Yerel Sunucu Çevrimdışı — Etkileşimsiz)",
                   )}
                 </h3>
                 <span className={`${s.badge} ${s.badgeWarn}`}>
@@ -2120,7 +2109,11 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       <a
                         className={s.secondaryBtn}
                         style={{ display: "inline-flex", alignItems: "center" }}
-                        href={`${LOOPBACK_BASE_URL}/api/jobs/${activeReceipt.jobId}/artifact.svg`}
+                        href={
+                          inBrowser
+                            ? (artifactBlobUrl ?? undefined)
+                            : `${LOOPBACK_BASE_URL}/api/jobs/${activeReceipt.jobId}/artifact.svg`
+                        }
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -2456,8 +2449,8 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 <div className={s.bandHeader}>
                   <h2 className={s.bandTitle}>
                     {t(
-                      `5. Loopback HTTP Audit Log (${httpLogs.length})`,
-                      `5. Yerel HTTP Denetim Günlüğü (${httpLogs.length})`,
+                      `5. ${inBrowser ? "Simulated HTTP Log" : "Loopback HTTP Audit Log"} (${httpLogs.length})`,
+                      `5. ${inBrowser ? "Simüle HTTP Günlüğü" : "Yerel HTTP Denetim Günlüğü"} (${httpLogs.length})`,
                     )}
                   </h2>
                   <span className={s.bandMeta}>{t("Newest first", "En yeni üstte")}</span>
@@ -2508,9 +2501,9 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               <div className={s.panelCard}>
                 <div className={s.bandHeader}>
                   <h2 className={s.bandTitle}>
-                    {t("6. Latest Loopback JSON Payload", "6. Son Yerel JSON Yanıtı")}
+                    {t("6. Latest JSON Response", "6. Son JSON Yanıtı")}
                   </h2>
-                  <span className={s.bandMeta}>127.0.0.1:4021</span>
+                  <span className={s.bandMeta}>{engineLabel}</span>
                 </div>
                 <pre
                   className={`${s.jsonPre} ${s.mono}`}
@@ -2536,9 +2529,46 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         )}
       </main>
 
+      {inBrowser && isOnline && (
+        <div className={s.shell} style={{ paddingTop: 0 }}>
+          <details data-testid="checkout-local-guide">
+            <summary style={{ cursor: "pointer", fontWeight: 700 }}>
+              {t(
+                "Run the same engine as a real local HTTP server",
+                "Aynı motoru gerçek bir yerel HTTP sunucusu olarak çalıştırın",
+              )}
+            </summary>
+            {localRunGuide}
+            <button
+              type="button"
+              className={s.secondaryBtn}
+              style={{ marginTop: "0.8rem" }}
+              onClick={() =>
+                void handleCopyCommand(`${origin}/checkout`, t("Local URL", "Yerel adres"))
+              }
+            >
+              {t("Copy Local URL", "Yerel Adresi Kopyala")}
+            </button>
+            {copyFeedback && (
+              <p role="status" style={{ fontSize: "0.85rem", color: "var(--ok)" }}>
+                {copyFeedback}
+              </p>
+            )}
+          </details>
+        </div>
+      )}
+
       <footer className={s.footer}>
         <div>
-          {lang === "tr" ? (
+          {inBrowser ? (
+            <>
+              <strong>{t("Simulation Only:", "Yalnızca Simülasyon:")}</strong>{" "}
+              {t(
+                "Runs entirely in this browser tab. Zero server calls, zero private keys, zero Testnet/Mainnet writes, and zero standard x402 claims.",
+                "Tamamen bu tarayıcı sekmesinde çalışır. Sunucu çağrısı, özel anahtar, Testnet/Mainnet yazımı ve standart x402 iddiası yoktur.",
+              )}
+            </>
+          ) : lang === "tr" ? (
             <>
               <strong>Yalnızca Yerel Simülasyon:</strong> Tarayıcı yalnızca{" "}
               <span className={s.mono}>{LOOPBACK_BASE_URL}</span> adresine bağlanır. Özel anahtar

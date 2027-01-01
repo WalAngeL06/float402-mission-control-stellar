@@ -5,7 +5,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-// Worst case is two attempts of two 6s steps (DeFindex discovery + vault probes).
+// Worst case is two attempts of 8s each.
 export const maxDuration = 30;
 
 const ALLOWED_TARGETS = new Set<PoolTargetId>([

@@ -5,7 +5,7 @@ import { getStaticEvidence } from "@/lib/stellar/evidence";
 export const metadata: Metadata = {
   title: "Agent Checkout · Float402",
   description:
-    "Loopback-only HTTP 402 quote -> Soroban policy simulation -> atomic SVG artifact delivery demo (ephemeral local session, x402Compliant: false).",
+    "Simulated HTTP 402 quote -> Soroban policy simulation -> atomic SVG artifact delivery demo (ephemeral local session, x402Compliant: false).",
 };
 
 export default function CheckoutPage() {

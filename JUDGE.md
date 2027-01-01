@@ -37,7 +37,7 @@
 
 - [`/sandbox`](https://float402-mission-control-stellar.vercel.app/sandbox): Browser-local policy engine (`policy-engine.mjs`), side-by-side `#policy-compare`, and unsigned Testnet manifest export.
 - [`/rescue`](https://float402-mission-control-stellar.vercel.app/rescue): Deterministic 9-stage (`0.32 / 0.68`) vendor/delivery-path failover model, strictly isolated from the `1.00 / 0.30 / 0.70` Testnet proof.
-- [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout): Loopback-only (`127.0.0.1:4021`) HTTP 402 → SVG demo (`x402Compliant: false`), non-interactive on hosted Vercel and excluded from `/panel` CFO Receipts.
+- [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout): Simulated HTTP 402 → SVG demo (`x402Compliant: false`). It runs inside the browser on hosted Vercel (no server, no real funds) or against a local server (`127.0.0.1:4021`), and is excluded from `/panel` CFO Receipts.
 - [`/learn`](https://float402-mission-control-stellar.vercel.app/learn): Plain-language EN/TR beginner guide clarifying corporate treasury & AI payment safety.
 - **Security Posture:** Zero server private keys, zero client signing, explicit **Mainnet NO-GO**.
 

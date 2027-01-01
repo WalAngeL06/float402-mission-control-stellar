@@ -1,5 +1,6 @@
 import { formatStroopsToDecimal, parseDecimalToStroops, simulateMissionPlan, validateMissionManifest } from "./policy-engine.mjs";
 import { containsSecretShapedValue } from "./sandbox-export.mjs";
+import { normalizeAmountInput, type Lang } from "../i18n.ts";
 
 export type Inputs = Record<"cash"|"agents"|"payroll"|"invoice"|"buffer"|"shock"|"rate"|"fee"|"discount",string>;
 
@@ -47,4 +48,17 @@ export function calculate(x:Inputs) {
   return {cash,committed,buffer,ceiling,adjusted,upfront,rows,firstMiss:rows.find(r=>r.due>0n && r.liquid<0n)?.day??null,
     gap:positive(-liquid),unavoidable:positive(committed+shock-cash),net:net(ceiling),adjustedNet:net(adjusted),
     saving:invoice*discount/10000n, reserveGap:positive(committed+shock+buffer-cash)};
+}
+
+/**
+ * Reads typed plan fields with the page's number grouping. An imported mission budget is already a
+ * canonical decimal ("1.234" = 1.234 USDC) and must not be re-read as Turkish thousands.
+ */
+export function readPlanInputs(x: Inputs, lang: Lang, budgetImported: boolean): Inputs {
+  return Object.fromEntries(
+    Object.entries(x).map(([key, raw]) => [
+      key,
+      key === "agents" && budgetImported ? raw : normalizeAmountInput(raw, lang),
+    ]),
+  ) as Inputs;
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCanonicalLifecycleManifest, PARITY_ACTORS, PARITY_TIMESTAMPS } from "./parity-vectors.mjs";
-import { calculate, missionBudget } from "./treasury.ts";
+import { calculate, missionBudget, readPlanInputs, type Inputs } from "./treasury.ts";
 
 const base = { cash:"50000", agents:"5000", payroll:"20000", invoice:"10000", buffer:"5000", shock:"8000", rate:"4", fee:"5", discount:"1" };
 test("frozen pool, day 30 gap and discount", () => {
@@ -42,4 +42,18 @@ test("replay a new sandbox plan and reserve its full ceiling", () => {
   assert.throws(()=>missionBudget({...plan,budget:"1000000000000"},PARITY_ACTORS));
   for (const change of [{expectedStateAnchor},{assetContractId:PARITY_ACTORS.contractId},{contractId:PARITY_ACTORS.assetContractId},{budget:"0.01"},{operations:[...plan.operations,...plan.operations]}])
     assert.throws(()=>missionBudget({...plan,...change},PARITY_ACTORS));
+});
+
+test("an imported budget is never re-read with Turkish thousands grouping", () => {
+  const typed: Inputs = {
+    cash: "60.000", agents: "1.234", payroll: "0", invoice: "0", buffer: "0",
+    shock: "0", rate: "0", fee: "0", discount: "0",
+  };
+  // Typed by a person in Turkish: 1.234 means one thousand two hundred thirty-four.
+  assert.equal(readPlanInputs(typed, "tr", false).agents, "1234");
+  // Imported from a mission file: 1.234 is a decimal amount and must stay 1.234 USDC.
+  const imported = readPlanInputs(typed, "tr", true);
+  assert.equal(imported.agents, "1.234");
+  assert.equal(imported.cash, "60000");
+  assert.equal(calculate(imported).committed, 12_340_000n);
 });

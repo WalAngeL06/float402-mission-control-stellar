@@ -309,6 +309,31 @@ test("retries once when the RPC gives no answer and returns the real pool data",
   assert.equal(snapshot.utilizationBps, 9448);
 });
 
+test("a request that never settles is cut off and retried, so the page cannot wait forever", async () => {
+  // Seen live on 2027-01-01: the abort signal did not fire and the response never came.
+  const hang = () => new Promise<Response>(() => {});
+  let calls = 0;
+  const healthy = createBlendMockFetch();
+  const recovered = await inspectLivePool({
+    target: "blend-testnet-v2",
+    attemptDeadlineMs: 40,
+    fetchFn: ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls++;
+      return calls <= 3 ? hang() : healthy(input, init);
+    }) as typeof fetch,
+  });
+  assert.equal(recovered.utilizationBps, 9448);
+
+  await assert.rejects(
+    inspectLivePool({
+      target: "defindex-testnet",
+      attemptDeadlineMs: 40,
+      fetchFn: hang as unknown as typeof fetch,
+    }),
+    /did not finish in time/,
+  );
+});
+
 test("gives up after one retry and never caches an unanswered probe", async () => {
   clearPoolLiveCache();
   let calls = 0;
