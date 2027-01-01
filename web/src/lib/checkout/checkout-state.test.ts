@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { describe, it } from "node:test";
 import {
   canRunIdempotentRetry,
@@ -9,6 +10,7 @@ import {
   parseStoredRecoveryRecord,
   prepareAmbiguousAuthorizeRecord,
   reconcileRecoveryWithServerState,
+  resolveLocalCheckoutOrigin,
   type QuoteLike,
   type ReceiptLike,
 } from "./checkout-state.ts";
@@ -196,5 +198,45 @@ describe("A1/A2/A3 Checkout Recovery, Stale Quote Guard & Loopback Origin Helper
       false,
     );
     assert.equal(isLoopbackBrowserHostname(""), false);
+  });
+});
+
+describe("local checkout origin shown on hosted previews", () => {
+  it("never presents a hosted origin as the local run address", () => {
+    for (const hosted of [
+      "https://float402.vercel.app",
+      "https://float402-mission-control-stellar.vercel.app",
+      "https://localhost.example.com",
+      "http://192.168.1.20:3000",
+      "",
+      null,
+      undefined,
+    ]) {
+      assert.equal(resolveLocalCheckoutOrigin(hosted), "http://127.0.0.1:3000", String(hosted));
+    }
+  });
+
+  it("keeps the real loopback origin, including a custom port", () => {
+    for (const local of [
+      "http://127.0.0.1:3000",
+      "http://localhost:3000",
+      "http://127.0.0.1:3107",
+      "http://[::1]:3000",
+    ]) {
+      assert.equal(resolveLocalCheckoutOrigin(local), local);
+    }
+  });
+
+  it("wires the checkout screen through the resolver and keeps the preview-only boundary", () => {
+    const src = fs.readFileSync(
+      new URL("../../components/agent-checkout-demo.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(src, /setOrigin\(resolveLocalCheckoutOrigin\(/);
+    assert.doesNotMatch(src, /setOrigin\(currentOrigin\)/);
+    // Hosted pages must return before the first loopback request.
+    const load = src.slice(src.indexOf("const checkServerAndLoad"));
+    const guardAt = load.indexOf('setConnStatus("hosted_offline")');
+    assert.ok(guardAt > 0 && guardAt < load.indexOf("fetchLoopbackJson("));
   });
 });

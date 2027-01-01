@@ -206,7 +206,7 @@ npm run --silent sdk:plan -- --manifest sdk/examples/mission-next-plan.json --of
 | Bugünkü Riskli Düzen | Stellar Soroban Üzerinde Float402 Çözümü |
 | :--- | :--- |
 | **Ortak cüzdan anahtarı paylaşmak veya metin uyarısına güvenmek**, AI ajan hata yaptığında tüm şirket kasasını riske atar. | **3 rollü tek Soroban kasası (`MissionVault` v2):** Şirket Sahibi yalnızca onaylı `(ajan, tedarikçi)` eşleşmelerine izin verir; Yönetici **çekim yetkisi olmadan** görev limiti atar; Ajan yalnız kendi sınırında ödeme yapabilir. |
-| **Harcamadan kalan küçük bakiyeler** farklı cüzdanlarda dağılıp unutulur. | **Tek `close()` işlemiyle** kullanılmayan tüm rezerv ve kalan bütçe otomatik olarak şirkete döner (`1.00 yatırıldı = 0.30 harcandı + 0.70 iade`, kayıp fark `0.00`). |
+| **Harcamadan kalan küçük bakiyeler** farklı cüzdanlarda dağılıp unutulur. | **Şirket Sahibi'nin tek `close()` işlemiyle** kullanılmayan tüm rezerv ve kalan bütçe şirkete döner (`1.00 yatırıldı = 0.30 harcandı + 0.70 iade`, kayıp fark `0.00`). |
 | **Fatura eşleştirme ve mutabakat** saatler sürer, mükerrer ödeme riskini artırır. | **Canlı Fatura İnceleme (`/reconcile`)** PDF, taranmış görsel (OCR) ve CSV listelerini cihaz dışına çıkarmadan tarayıcıda okur, hash değerlerini canlı Stellar Testnet RPC üzerinden doğrular. |
 | **Kasada duran para fatura vadesi hesaplanmadan DeFi'ye sokulursa** ödeme günü likidite sıkışması yaşanır. | **30 Günlük Hazine Planı (`/treasury`)** 7 ondalıklı tam sayı (`bigint`) hesabıyla önce maaş, fatura ve güvenlik tamponunu ayırır; kalan serbest tutar için **Blend v2 ve DeFindex** Testnet havuzlarını hata durumunda kilitleyen 13 kuralla canlı denetler. |
 

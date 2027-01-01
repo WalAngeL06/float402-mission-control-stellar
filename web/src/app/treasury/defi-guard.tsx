@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_DEFI_POLICY,
+  describePoolData,
+  describeSimulationOutcome,
   evaluatePoolGuardrails,
   parsePolicyInputs,
   type DeFiGuardPolicy,
@@ -58,6 +60,7 @@ const CHECK_CODE_TR: Record<string, string> = {
   UTILIZATION_CIRCUIT_BREAKER: "Kullanım limiti aşıldı",
   INSUFFICIENT_POOL_LIQUIDITY: "Yetersiz likidite",
   LIQUIDITY_COVERAGE_BELOW_MIN: "Karşılama düşük",
+  UNKNOWN: "Bilinmiyor",
 };
 
 function localizeProbeError(msg: string, lang: "en" | "tr"): string {
@@ -112,6 +115,9 @@ function localizeCheckDetail(
       return "Anlık görüntü geçersiz tam sayı olmayan stroop bakiye alanları içeriyor.";
     }
     case "Snapshot freshness": {
+      if (item.code === "UNKNOWN") {
+        return "Doğrulanmış havuz verisi yok; güncellik teyit edilemiyor.";
+      }
       if (item.passed) {
         return `Anlık görüntü ${policy.maxSnapshotAgeSec} sn güncellik penceresi içinde.`;
       }
@@ -150,6 +156,9 @@ function localizeCheckDetail(
         ? "Rezerv varlık standart 7 ondalıklı Stellar hassasiyetini kullanıyor."
         : `Rezerv varlık ondalık sayısı (${String(snapshot?.reserveDecimals)}) 7 olmalıdır.`;
     case "Pool utilization circuit breaker": {
+      if (item.code === "UNKNOWN") {
+        return "Doğrulanmış havuz bakiyesi yok; kullanım oranı değerlendirilemiyor.";
+      }
       if (d.includes("is invalid")) {
         return "Bildirilen havuz kullanım oranı geçersiz.";
       }
@@ -398,6 +407,9 @@ export default function DefiGuardPanel({
   const snapshotStale =
     snapshotAgeSec !== null && snapshotAgeSec > effectivePolicy.maxSnapshotAgeSec;
 
+  const poolData = snapshot ? describePoolData(snapshot) : null;
+  const simOutcome = snapshot ? describeSimulationOutcome(snapshot) : null;
+
   const assetMatches =
     snapshot !== null && snapshot.reserveAssetContractId === expectedAssetContractId;
 
@@ -628,8 +640,13 @@ export default function DefiGuardPanel({
           </span>
 
           {snapshotAgeSec !== null && (
-            <span className={snapshotStale ? s.pillBad : s.pillOk} data-testid="defi-freshness">
-              {snapshotStale
+            <span
+              className={!poolData?.snapshotKnown || snapshotStale ? s.pillBad : s.pillOk}
+              data-testid="defi-freshness"
+            >
+              {!poolData?.snapshotKnown
+                ? t("UNKNOWN (no pool data)", "BİLİNMİYOR (havuz verisi yok)")
+                : snapshotStale
                 ? t(
                     `STALE SNAPSHOT (${snapshotAgeSec}s > ${effectivePolicy.maxSnapshotAgeSec}s)`,
                     `ESKİ ANLIK GÖRÜNTÜ (${snapshotAgeSec}s > ${effectivePolicy.maxSnapshotAgeSec}s)`,
@@ -773,8 +790,14 @@ export default function DefiGuardPanel({
               <span className={s.telemetryLabel}>
                 {t("Live Pool Utilization vs Cap", "Canlı Havuz Kullanım Oranı ve Üst Sınır")}
               </span>
-              <span className={utilTripped ? s.pillBad : s.pillOk} data-testid="defi-utilization">
-                {fmtBpsPct(snapshot.utilizationBps)} / {t("Max", "Maks.")}{" "}
+              <span
+                className={!poolData?.utilizationKnown || utilTripped ? s.pillBad : s.pillOk}
+                data-testid="defi-utilization"
+              >
+                {poolData?.utilizationKnown
+                  ? fmtBpsPct(snapshot.utilizationBps)
+                  : t("UNKNOWN", "BİLİNMİYOR")}{" "}
+                / {t("Max", "Maks.")}{" "}
                 {fmtBpsPct(effectivePolicy.maxUtilizationBps)}
               </span>
             </div>
@@ -790,7 +813,12 @@ export default function DefiGuardPanel({
               />
             </div>
             <span className={s.telemetrySub}>
-              {utilTripped
+              {!poolData?.utilizationKnown
+                ? t(
+                    "No verified pool balances; utilization cannot be evaluated.",
+                    "Doğrulanmış havuz bakiyesi yok; kullanım oranı değerlendirilemiyor.",
+                  )
+                : utilTripped
                 ? t(
                     "Circuit breaker tripped: live utilization exceeds configured policy cap.",
                     "Devre kesici tetiklendi: canlı kullanım oranı belirlenen politika üst sınırını aşıyor.",
@@ -860,14 +888,14 @@ export default function DefiGuardPanel({
               )}
             </h3>
             <span
-              className={
-                snapshot.unsignedSimulation?.status === "Simulated OK" ? s.pillOk : s.pillBad
-              }
+              className={simOutcome === "ok" ? s.pillOk : s.pillBad}
               data-testid="defi-sim-status"
             >
-              {snapshot.unsignedSimulation?.status === "Simulated OK"
+              {simOutcome === "ok"
                 ? t("Simulated OK", "Simülasyon Başarılı")
-                : t("Rejected during simulation", "Simülasyon sırasında reddedildi")}
+                : simOutcome === "rejected"
+                  ? t("Rejected during simulation", "Simülasyon sırasında reddedildi")
+                  : t("Simulation not completed", "Simülasyon tamamlanamadı")}
             </span>
           </div>
 
@@ -876,10 +904,12 @@ export default function DefiGuardPanel({
               <span>{t("Simulated action", "Simüle edilen işlem")}</span>
               <strong>
                 {snapshot.unsignedSimulation?.action ??
-                  t(
-                    "get_assets (vault discovery probe)",
-                    "get_assets (kasa keşif sorgusu)",
-                  )}
+                  (snapshot.targetId === "defindex-testnet"
+                    ? t(
+                        "get_assets (vault discovery probe)",
+                        "get_assets (kasa keşif sorgusu)",
+                      )
+                    : t("Pool state read", "Havuz durumu okuması"))}
               </strong>
             </div>
             <div className={s.simRow}>

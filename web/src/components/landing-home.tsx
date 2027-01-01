@@ -1163,8 +1163,8 @@ export default function LandingHome({
                       <b>{t("Close Reclaim Sweep", "Kapanışta Kalan İade")}</b>
                       <span>
                         {t(
-                          "Unused reserve and remaining task budgets sweep back to the company.",
-                          "Kullanılmayan rezerv ve kalan görev bütçeleri otomatik olarak şirkete döner.",
+                          "The Owner's close() sweeps unused reserve and remaining task budgets back to the company.",
+                          "Sahip close() çağırınca kullanılmayan rezerv ve kalan görev bütçeleri şirkete döner.",
                         )}
                       </span>
                       <span className={s.flVal}>

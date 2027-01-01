@@ -45,6 +45,8 @@ export type PoolSnapshot = {
   failedVaultCount?: number;
   officialUsdcMatches?: number;
   probeError?: string | null;
+  /** Why the probe failed: the RPC never answered, or the network rejected the simulation. */
+  probeFailure?: "no_answer" | "rejected" | null;
   unsignedSimulation?: UnsignedSimulationResult | null;
 };
 
@@ -91,6 +93,24 @@ type RpcSimulationRejected = {
 };
 
 type RpcSimulationOutcome = RpcSimulationSuccess | RpcSimulationRejected;
+
+class SimulationRejectedError extends Error {}
+
+/** True when the service never gave a usable answer, so asking once more is worthwhile. */
+function isNoAnswer(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.name === "TimeoutError" ||
+    err.name === "AbortError" ||
+    err instanceof TypeError || // fetch network failure
+    /^HTTP (429|5\d\d)$/.test(err.message)
+  );
+}
+
+function classifyProbeFailure(err: unknown): PoolSnapshot["probeFailure"] {
+  if (err instanceof SimulationRejectedError) return "rejected";
+  return isNoAnswer(err) ? "no_answer" : null;
+}
 
 function isLedger(value: unknown): value is number {
   return (
@@ -390,13 +410,13 @@ async function inspectBlendTestnetV2(
     );
 
     if (!factoryOutcome.ok) {
-      throw new Error(`Factory check failed: ${factoryOutcome.error}`);
+      throw new SimulationRejectedError(`Factory check failed: ${factoryOutcome.error}`);
     }
     if (!configOutcome.ok) {
-      throw new Error(`Pool config check failed: ${configOutcome.error}`);
+      throw new SimulationRejectedError(`Pool config check failed: ${configOutcome.error}`);
     }
     if (!reserveListOutcome.ok) {
-      throw new Error(`Reserve list check failed: ${reserveListOutcome.error}`);
+      throw new SimulationRejectedError(`Reserve list check failed: ${reserveListOutcome.error}`);
     }
 
     const factoryVerified = factoryOutcome.value === true;
@@ -488,10 +508,10 @@ async function inspectBlendTestnetV2(
     if (simOut) ledgers.push(simOut.ledger);
 
     if (!reserveOutcome.ok) {
-      throw new Error(`Reserve query failed: ${reserveOutcome.error}`);
+      throw new SimulationRejectedError(`Reserve query failed: ${reserveOutcome.error}`);
     }
     if (!balanceOutcome.ok) {
-      throw new Error(`Token balance query failed: ${balanceOutcome.error}`);
+      throw new SimulationRejectedError(`Token balance query failed: ${balanceOutcome.error}`);
     }
 
     const reserveData = getRecordField(reserveOutcome.value, "data");
@@ -598,6 +618,7 @@ async function inspectBlendTestnetV2(
       utilizationBps: 0,
       poolMaxUtilBps: null,
       probeError: sanitizeDiagnostic(message),
+      probeFailure: classifyProbeFailure(err),
       unsignedSimulation: null,
     };
   }
@@ -705,7 +726,7 @@ async function inspectDefindexTestnet(
             fetchFn,
             rpcSignal
           );
-          return { vaultId, outcome, threw: null as string | null };
+          return { vaultId, outcome, threw: null as string | null, noAnswer: false };
         } catch (err) {
           return {
             vaultId,
@@ -713,6 +734,7 @@ async function inspectDefindexTestnet(
             threw: sanitizeDiagnostic(
               err instanceof Error ? err.message : "Vault probe failed"
             ),
+            noAnswer: isNoAnswer(err),
           };
         }
       })
@@ -740,11 +762,23 @@ async function inspectDefindexTestnet(
     }
 
     const allFailed = failedVaultCount === sample.length;
-    const probeError = allFailed
+    const unansweredCount = probes.filter((probe) => !probe.outcome).length;
+    const probeError = !allFailed
+      ? null
+      : unansweredCount > 0
       ? sanitizeDiagnostic(
-          `All ${sample.length}/${sample.length} sampled DeFindex Testnet vaults rejected during simulation (${firstError ?? "Storage MissingValue"}).`
+          `No usable answer from ${unansweredCount}/${sample.length} sampled DeFindex Testnet vaults (${probes.find((probe) => probe.threw)?.threw}).`
         )
-      : null;
+      : sanitizeDiagnostic(
+          `All ${sample.length}/${sample.length} sampled DeFindex Testnet vaults rejected during simulation (${firstError ?? "Storage MissingValue"}).`
+        );
+    const probeFailure: PoolSnapshot["probeFailure"] = !allFailed
+      ? null
+      : unansweredCount === 0
+        ? "rejected"
+        : probes.some((probe) => probe.noAnswer)
+          ? "no_answer"
+          : null;
 
     return {
       targetId: "defindex-testnet",
@@ -772,6 +806,7 @@ async function inspectDefindexTestnet(
       failedVaultCount,
       officialUsdcMatches,
       probeError,
+      probeFailure,
       unsignedSimulation: null,
     };
   } catch (err) {
@@ -803,6 +838,7 @@ async function inspectDefindexTestnet(
       failedVaultCount: 0,
       officialUsdcMatches: 0,
       probeError: sanitizeDiagnostic(message),
+      probeFailure: classifyProbeFailure(err),
       unsignedSimulation: null,
     };
   }
@@ -816,13 +852,19 @@ export async function inspectLivePool(opts: {
   const fetchFn = opts.fetchFn ?? fetch;
   const includeSimulation = opts.includeSimulation === true;
 
-  if (opts.target === "blend-testnet-v2") {
-    return inspectBlendTestnetV2(includeSimulation, fetchFn);
-  }
-  if (opts.target === "defindex-testnet") {
-    return inspectDefindexTestnet(fetchFn);
-  }
-  throw new Error("Unsupported pool target.");
+  const inspect = (): Promise<PoolSnapshot> => {
+    if (opts.target === "blend-testnet-v2") {
+      return inspectBlendTestnetV2(includeSimulation, fetchFn);
+    }
+    if (opts.target === "defindex-testnet") {
+      return inspectDefindexTestnet(fetchFn);
+    }
+    throw new Error("Unsupported pool target.");
+  };
+
+  const first = await inspect();
+  // Testnet RPC is occasionally slow: retry once, then report the failure honestly.
+  return first.probeFailure === "no_answer" ? inspect() : first;
 }
 
 type CacheEntry = {
@@ -849,6 +891,8 @@ export async function inspectLivePoolCached(opts: {
     return existing.snapshot;
   }
   const snapshot = await inspectLivePool(opts);
+  // Caching an unanswered probe would make the next click repeat the same failure.
+  if (snapshot.probeFailure === "no_answer") return snapshot;
   poolLiveCache.set(key, {
     expiresAtMs: now + CACHE_TTL_MS,
     snapshot,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { describe, it } from "node:test";
 import {
   DEFAULT_LANG,
@@ -118,5 +119,39 @@ describe("Float402 i18n and UI preference primitives", () => {
         }
       }
     }
+  });
+});
+
+describe("Product claims match what Float402 enforces (EN/TR)", () => {
+  const read = (rel: string) => fs.readFileSync(new URL(rel, import.meta.url), "utf8");
+  const surfaces = {
+    "basic-home": read("../components/basic-home.tsx"),
+    "landing-home": read("../components/landing-home.tsx"),
+    learn: read("../app/learn/academy.tsx"),
+    README: read("../../../README.md"),
+    JUDGE: read("../../../JUDGE.md"),
+  };
+
+  for (const [name, src] of Object.entries(surfaces)) {
+    it(`${name} never claims refunds are automatic or double payment is impossible`, () => {
+      const overclaims = [
+        /returns automatically/i,
+        /otomatik dönsün|otomatik olarak şirkete döner/i,
+        /never pays? the same/i,
+        /asla iki kez ödeme/i,
+        /prevent accidental double payments/i,
+        /mükerrer ödemeyi önleme/i,
+      ];
+      const found = overclaims.filter((claim) => claim.test(src)).map(String);
+      assert.deepEqual(found, []);
+    });
+  }
+
+  it("names Owner close() and record-based duplicate flagging in both languages", () => {
+    const home = surfaces["basic-home"];
+    assert.match(home, /the Owner reclaims unused cash with close\(\)/);
+    assert.match(home, /Sahip, kullanılmayan tutarı close\(\) ile geri alır/);
+    assert.match(home, /flag duplicates and mismatches/);
+    assert.match(home, /mükerrer ve uyuşmayan kayıtları işaretleyin/);
   });
 });

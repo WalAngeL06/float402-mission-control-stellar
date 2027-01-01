@@ -4,6 +4,8 @@ import {
   DEFAULT_DEFI_POLICY,
   OFFICIAL_TESTNET_USDC_SAC,
   TESTNET_PASSPHRASE,
+  describePoolData,
+  describeSimulationOutcome,
   evaluatePoolGuardrails,
   parsePolicyInputs,
   type DeFiGuardPolicy,
@@ -148,6 +150,67 @@ test("Real DeFindex Testnet archived snapshot is BLOCKED fail-closed", () => {
   assert.ok(verdict.failedCodes.includes("DECIMALS_MISMATCH"));
   assert.ok(verdict.failedCodes.includes("INSUFFICIENT_POOL_LIQUIDITY"));
   assert.ok(verdict.failedCodes.includes("LIQUIDITY_COVERAGE_BELOW_MIN"));
+});
+
+test("DeFindex without pool data reports UNKNOWN, never a passing freshness or utilization check", () => {
+  // Shape returned by the live API on 2027-01-01 (ledger 6558361): every sampled vault rejected.
+  const allVaultsRejected: PoolSnapshot = {
+    ...DEFINDEX_TESTNET_ARCHIVED_SNAPSHOT,
+    checkedVaultCount: 6,
+    failedVaultCount: 6,
+    probeError:
+      "All 6/6 sampled DeFindex Testnet vaults rejected during simulation (HostError: Error(Storage, MissingValue)).",
+  };
+  // Vaults answered, but none holds the official USDC reserve.
+  const noMatchingVault: PoolSnapshot = {
+    ...DEFINDEX_TESTNET_ARCHIVED_SNAPSHOT,
+    poolActive: true,
+    poolStatus: 0,
+    failedVaultCount: 2,
+  };
+
+  for (const snapshot of [allVaultsRejected, noMatchingVault]) {
+    const verdict = evaluatePoolGuardrails({
+      safeDeployableStroops: 20_000_000_000n,
+      snapshot,
+      policy: DEFAULT_DEFI_POLICY,
+      nowMs: NOW_MS,
+    });
+    assert.equal(verdict.status, "BLOCKED");
+    assert.equal(verdict.approvedStroops, 0n);
+    for (const label of ["Snapshot freshness", "Pool utilization circuit breaker"]) {
+      const check = verdict.checks.find((c) => c.label === label);
+      assert.equal(check?.passed, false, label);
+      assert.equal(check?.code, "UNKNOWN", label);
+    }
+    assert.deepEqual(describePoolData(snapshot), {
+      snapshotKnown: false,
+      utilizationKnown: false,
+    });
+  }
+});
+
+test("Pools with real data keep their normal freshness and utilization checks", () => {
+  for (const snapshot of [BLEND_TESTNET_V2_LIVE_SNAPSHOT, makeCompliantSnapshot()]) {
+    assert.deepEqual(describePoolData(snapshot), {
+      snapshotKnown: true,
+      utilizationKnown: true,
+    });
+  }
+});
+
+test("Simulation label says rejected only when the network actually rejected a simulation", () => {
+  const unanswered = makeCompliantSnapshot({
+    probeError: "The operation was aborted due to timeout",
+    probeFailure: "no_answer",
+  });
+  const rejectedProbe = makeCompliantSnapshot({
+    probeError: "All 6/6 sampled DeFindex Testnet vaults rejected during simulation.",
+    probeFailure: "rejected",
+  });
+  assert.equal(describeSimulationOutcome(unanswered), "not_completed");
+  assert.equal(describeSimulationOutcome(rejectedProbe), "rejected");
+  assert.equal(describeSimulationOutcome(BLEND_TESTNET_V2_LIVE_SNAPSHOT), "rejected");
 });
 
 test("Synthetic compliant Official USDC pool is ELIGIBLE_UNSIGNED_ONLY with exact 50% share cap and protocolCapStroops", () => {

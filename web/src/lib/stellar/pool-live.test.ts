@@ -289,6 +289,85 @@ test("handles DeFindex Testnet discovery and Storage MissingValue across up to 6
   assert.ok(snapshot.probeError?.includes("Storage, MissingValue"));
 });
 
+function rpcTimeout(): DOMException {
+  return new DOMException("The operation was aborted due to timeout", "TimeoutError");
+}
+
+test("retries once when the RPC gives no answer and returns the real pool data", async () => {
+  let calls = 0;
+  const healthy = createBlendMockFetch();
+  const snapshot = await inspectLivePool({
+    target: "blend-testnet-v2",
+    includeSimulation: true,
+    fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls++;
+      if (calls <= 3) throw rpcTimeout();
+      return healthy(input, init);
+    }) as typeof fetch,
+  });
+  assert.equal(snapshot.probeError, null);
+  assert.equal(snapshot.utilizationBps, 9448);
+});
+
+test("gives up after one retry and never caches an unanswered probe", async () => {
+  clearPoolLiveCache();
+  let calls = 0;
+  const silent = (async () => {
+    calls++;
+    throw rpcTimeout();
+  }) as typeof fetch;
+  const failed = await inspectLivePoolCached({
+    target: "blend-testnet-v2",
+    fetchFn: silent,
+    nowMs: 1_000,
+  });
+  assert.equal(calls, 6); // 3 parallel reads, tried twice
+  assert.match(String(failed.probeError), /timeout/);
+  assert.equal(failed.probeFailure, "no_answer");
+
+  const next = await inspectLivePoolCached({
+    target: "blend-testnet-v2",
+    fetchFn: createBlendMockFetch(),
+    nowMs: 1_001,
+  });
+  assert.equal(next.probeError, null);
+  clearPoolLiveCache();
+});
+
+test("DeFindex separates vault timeouts from real simulation rejections", async () => {
+  const vaults = Array.from({ length: 6 }, (_, idx) =>
+    Address.contract(Buffer.alloc(32, idx + 1)).toString()
+  );
+  const probe = (answer: (rpcId: string) => Response) => {
+    let rpcCalls = 0;
+    const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === DEFINDEX_TESTNET_DISCOVERY_URL) {
+        return new Response(JSON.stringify(vaults), { status: 200 });
+      }
+      rpcCalls++;
+      return answer(decodeTxCall(String(init?.body ?? "")).rpcId);
+    }) as typeof fetch;
+    return inspectLivePool({ target: "defindex-testnet", fetchFn }).then((snapshot) => ({
+      snapshot,
+      rpcCalls,
+    }));
+  };
+
+  const timedOut = await probe(() => {
+    throw rpcTimeout();
+  });
+  assert.equal(timedOut.snapshot.probeFailure, "no_answer");
+  assert.doesNotMatch(String(timedOut.snapshot.probeError), /rejected during simulation/i);
+  assert.equal(timedOut.rpcCalls, 12);
+
+  const rejected = await probe((rpcId) =>
+    rpcSimError(rpcId, "HostError: Error(Storage, MissingValue)")
+  );
+  assert.equal(rejected.snapshot.probeFailure, "rejected");
+  assert.match(String(rejected.snapshot.probeError), /rejected during simulation/i);
+  assert.equal(rejected.rpcCalls, 6); // a real answer is not retried
+});
+
 test("TTL cache reuses snapshot within 15s and refreshes after expiry or clear", async () => {
   clearPoolLiveCache();
   let calls = 0;

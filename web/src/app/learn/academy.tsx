@@ -102,9 +102,9 @@ const GLOSSARY_ITEMS: readonly GlossaryItem[] = [
     titleEn: "Invoice Reconciliation",
     titleTr: "Fatura Mutabakatı",
     plainEn:
-      "Comparing vendor invoices (PDF, photo, or CSV) against confirmed Stellar payment records so finance teams verify exact amounts, recipients, and prevent accidental double payments.",
+      "Comparing vendor invoices (PDF, photo, or CSV) against confirmed Stellar payment records so finance teams can verify exact amounts and recipients and flag duplicate entries.",
     plainTr:
-      "Tedarikçi faturalarını (PDF, görsel veya CSV) doğrulanmış Stellar ödeme kayıtlarıyla karşılaştırarak tutarları ve alıcıları doğrulama, mükerrer ödemeyi önleme sürecidir.",
+      "Tedarikçi faturalarını (PDF, görsel veya CSV) doğrulanmış Stellar ödeme kayıtlarıyla karşılaştırarak tutarları ve alıcıları doğrulama, mükerrer kayıtları işaretleme sürecidir.",
     exampleEn:
       "Payment Review (/reconcile) parses invoices locally in your browser with optional local OCR / Qwen help and checks Stellar RPC records.",
     exampleTr:

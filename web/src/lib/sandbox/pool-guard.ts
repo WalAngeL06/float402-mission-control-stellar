@@ -36,6 +36,8 @@ export type PoolSnapshot = {
   failedVaultCount?: number;
   officialUsdcMatches?: number;
   probeError?: string | null;
+  /** Why the probe failed: the RPC never answered, or the network rejected the simulation. */
+  probeFailure?: "no_answer" | "rejected" | null;
   unsignedSimulation?: UnsignedSimulationResult | null;
 };
 
@@ -72,7 +74,8 @@ export type GuardReasonCode =
   | "DECIMALS_MISMATCH"
   | "UTILIZATION_CIRCUIT_BREAKER"
   | "INSUFFICIENT_POOL_LIQUIDITY"
-  | "LIQUIDITY_COVERAGE_BELOW_MIN";
+  | "LIQUIDITY_COVERAGE_BELOW_MIN"
+  | "UNKNOWN";
 
 export type GuardCheckItem = {
   code: GuardReasonCode | "OK";
@@ -146,6 +149,33 @@ function parseUnsignedStroopsString(value: unknown): bigint | null {
     return null;
   }
   return parsed;
+}
+
+/**
+ * Separates "measured" from "no data": a failed probe, or a response without any pool reserve,
+ * must never be shown as fresh or as 0% utilization.
+ */
+export function describePoolData(snapshot: PoolSnapshot): {
+  snapshotKnown: boolean;
+  utilizationKnown: boolean;
+} {
+  const snapshotKnown =
+    !snapshot.probeError && snapshot.latestLedger > 0 && snapshot.reserveAssetContractId !== null;
+  const totalSupplied = parseUnsignedStroopsString(snapshot.totalSuppliedStroops);
+  return {
+    snapshotKnown,
+    utilizationKnown: snapshotKnown && totalSupplied !== null && totalSupplied > 0n,
+  };
+}
+
+/** "rejected" is reserved for simulations the network actually answered with a rejection. */
+export function describeSimulationOutcome(
+  snapshot: PoolSnapshot,
+): "ok" | "rejected" | "not_completed" {
+  if (snapshot.unsignedSimulation) {
+    return snapshot.unsignedSimulation.status === "Simulated OK" ? "ok" : "rejected";
+  }
+  return snapshot.probeFailure === "rejected" ? "rejected" : "not_completed";
 }
 
 function minBigInt(a: bigint, b: bigint): bigint {
@@ -433,6 +463,8 @@ export function evaluatePoolGuardrails(params: {
           : "Snapshot contains invalid non-integer stroop balance fields.",
   );
 
+  const { snapshotKnown, utilizationKnown } = describePoolData(snapshot);
+
   // 5. STALE_SNAPSHOT
   const checkedMs =
     typeof snapshot.checkedAt === "string" && snapshot.checkedAt.trim().length > 0
@@ -445,10 +477,12 @@ export function evaluatePoolGuardrails(params: {
     checkedMs - nowMs <= MAX_FUTURE_SKEW_MS;
 
   record(
-    "STALE_SNAPSHOT",
+    snapshotKnown ? "STALE_SNAPSHOT" : "UNKNOWN",
     "Snapshot freshness",
-    snapshotFresh,
-    !Number.isFinite(checkedMs)
+    snapshotKnown && snapshotFresh,
+    !snapshotKnown
+      ? "No verified pool data; freshness cannot be confirmed."
+      : !Number.isFinite(checkedMs)
       ? `Snapshot timestamp is unparseable (${String(snapshot.checkedAt)}).`
       : checkedMs - nowMs > MAX_FUTURE_SKEW_MS
         ? "Snapshot timestamp is more than 60 seconds in the future."
@@ -535,6 +569,7 @@ export function evaluatePoolGuardrails(params: {
     : null;
 
   const utilOk =
+    utilizationKnown &&
     effectiveUtilBpsBig !== null && effectiveUtilBpsBig <= BigInt(policy.maxUtilizationBps);
 
   const postDepositUtilizationBps =
@@ -543,10 +578,12 @@ export function evaluatePoolGuardrails(params: {
       : null;
 
   record(
-    "UTILIZATION_CIRCUIT_BREAKER",
+    utilizationKnown ? "UTILIZATION_CIRCUIT_BREAKER" : "UNKNOWN",
     "Pool utilization circuit breaker",
     utilOk,
-    !reportedUtilValid
+    !utilizationKnown
+      ? "No verified pool balances; utilization cannot be evaluated."
+      : !reportedUtilValid
       ? `Reported utilizationBps (${String(snapshot.utilizationBps)}) is invalid.`
       : utilOk
         ? `Effective utilization ${formatBpsPercent(effectiveUtilBpsBig!)} is within the ${formatBpsPercent(policy.maxUtilizationBps)} cap.`

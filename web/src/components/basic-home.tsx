@@ -329,8 +329,8 @@ export function BasicHome({
               </h3>
               <p className={s.stepBody}>
                 {t(
-                  "Lock fixed USDC in a vault; unused cash returns automatically.",
-                  "Sabit USDC'yi kasaya kilitleyin; harcanmayan tutar otomatik dönsün.",
+                  "Lock fixed USDC in a vault; the Owner reclaims unused cash with close().",
+                  "Sabit USDC'yi kasaya kilitleyin; Sahip, kullanılmayan tutarı close() ile geri alır.",
                 )}
               </p>
               <details className={s.stepDetails}>
@@ -339,8 +339,8 @@ export function BasicHome({
                 </summary>
                 <p className={s.stepDetailsBody}>
                   {t(
-                    `Lock a fixed amount (${fundedTotal} ${assetSymbol}) inside a Stellar Soroban vault. Approved AI agents pay approved vendors (${spentTotal} ${assetSymbol}) and the unused ${refundedTotal} ${assetSymbol} returns safely — verified on Stellar Testnet.`,
-                    `Sabit bir tutarı (${fundedTotal} ${assetSymbol}) Stellar Soroban kasasına kilitleyin. Onaylı AI ajanları yalnızca onaylı tedarikçilere ödeme yapar (${spentTotal} ${assetSymbol}) ve kullanılmayan ${refundedTotal} ${assetSymbol} güvenle şirkete döner — Stellar Testnet üzerinde doğrulandı.`,
+                    `Lock a fixed amount (${fundedTotal} ${assetSymbol}) inside a Stellar Soroban vault. Approved AI agents pay approved vendors (${spentTotal} ${assetSymbol}) and the Owner's close() returns the unused ${refundedTotal} ${assetSymbol} — verified on Stellar Testnet.`,
+                    `Sabit bir tutarı (${fundedTotal} ${assetSymbol}) Stellar Soroban kasasına kilitleyin. Onaylı AI ajanları yalnızca onaylı tedarikçilere ödeme yapar (${spentTotal} ${assetSymbol}) ve kullanılmayan ${refundedTotal} ${assetSymbol}, Sahip close() çağırınca şirkete döner — Stellar Testnet üzerinde doğrulandı.`,
                   )}
                 </p>
               </details>
@@ -371,8 +371,8 @@ export function BasicHome({
                 </summary>
                 <p className={s.stepDetailsBody}>
                   {t(
-                    "Upload a PDF, image, or CSV invoice and compare it against Stellar payment records so your finance team never pays the same vendor bill twice.",
-                    "PDF, görsel veya CSV faturasını yükleyip Stellar ödeme kayıtlarıyla karşılaştırın; finans ekibiniz aynı tedarikçi faturasını asla iki kez ödemesin.",
+                    "Upload a PDF, image, or CSV invoice to flag duplicates and mismatches against your existing invoice and Stellar payment records.",
+                    "PDF, görsel veya CSV faturasını yükleyin; mevcut fatura ve Stellar ödeme kayıtlarıyla karşılaştırıp mükerrer ve uyuşmayan kayıtları işaretleyin.",
                   )}
                 </p>
               </details>

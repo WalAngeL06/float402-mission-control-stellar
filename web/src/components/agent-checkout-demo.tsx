@@ -14,6 +14,7 @@ import {
   parseStoredRecoveryRecord,
   prepareAmbiguousAuthorizeRecord,
   reconcileRecoveryWithServerState,
+  resolveLocalCheckoutOrigin,
   type CheckoutRecoveryRecord,
   type ServerJobSummary,
 } from "@/lib/checkout/checkout-state";
@@ -255,7 +256,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   const [connStatus, setConnStatus] = useState<ConnectionStatus>("checking");
   const [connError, setConnError] = useState<string | null>(null);
   const [browserHostname, setBrowserHostname] = useState<string>("");
-  const [origin, setOrigin] = useState<string>("http://127.0.0.1:3000");
+  const [origin, setOrigin] = useState<string>(() => resolveLocalCheckoutOrigin(null));
   const [serverSessionId, setServerSessionId] = useState<string | null>(null);
   const [datasets, setDatasets] = useState<DatasetMeta[]>([
     {
@@ -447,7 +448,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       const host = typeof window !== "undefined" ? window.location.hostname : "";
       const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
       if (host) setBrowserHostname(host);
-      if (currentOrigin) setOrigin(currentOrigin);
+      setOrigin(resolveLocalCheckoutOrigin(currentOrigin));
 
       if (host && !isLoopbackBrowserHostname(host)) {
         revokeArtifactUrl();

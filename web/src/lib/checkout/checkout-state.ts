@@ -74,6 +74,20 @@ export function isLoopbackBrowserHostname(hostname: string | undefined | null): 
   return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
 }
 
+/** Default address of the local web UI (`npm run start` in web/), allowed by the loopback-only CORS rule. */
+export const DEFAULT_LOCAL_WEB_ORIGIN = "http://127.0.0.1:3000";
+
+/** Returns the page origin only when it is loopback; a hosted origin is never a local run address. */
+export function resolveLocalCheckoutOrigin(pageOrigin: string | undefined | null): string {
+  if (!pageOrigin) return DEFAULT_LOCAL_WEB_ORIGIN;
+  try {
+    const url = new URL(pageOrigin);
+    return isLoopbackBrowserHostname(url.hostname) ? url.origin : DEFAULT_LOCAL_WEB_ORIGIN;
+  } catch {
+    return DEFAULT_LOCAL_WEB_ORIGIN;
+  }
+}
+
 export function doesQuoteMatchForm(
   quote: Pick<QuoteLike, "datasetId" | "amountStroops" | "vendorAddress"> | null | undefined,
   form: CheckoutFormState,
