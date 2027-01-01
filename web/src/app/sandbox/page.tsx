@@ -3,7 +3,7 @@ import MissionSandbox from "@/components/mission-sandbox";
 import { getStaticEvidence } from "@/lib/stellar/evidence";
 
 export const metadata: Metadata = {
-  title: "Policy Sandbox · Float402 Mission Control",
+  title: "Policy Sandbox · Float402",
   description:
     "Browser-safe MissionVault v2 policy builder, 3-tier budget tree, invariant checker, and manifest exporter (simulated local preflight only).",
 };

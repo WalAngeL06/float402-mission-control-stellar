@@ -1,0 +1,788 @@
+.page {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+.main {
+  flex: 1;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-stretch: 87.5%;
+  letter-spacing: -0.01em;
+}
+
+.sec {
+  padding: clamp(2.5rem, 4.8vw, 4.2rem) var(--gut);
+  border-top: 1.5px solid var(--line);
+}
+
+.secFirst {
+  border-top: 0;
+  padding-top: clamp(2rem, 4.2vw, 3.4rem);
+}
+
+.secSurface {
+  background: var(--surface);
+}
+
+.inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.kicker {
+  margin: 0 0 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-2);
+}
+
+.kicker::before {
+  content: "";
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  flex: none;
+}
+
+/* Hero / Purpose */
+.heroTitle {
+  margin: 0;
+  max-width: 22ch;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.018em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.heroLede {
+  margin: 1.15rem 0 1.6rem;
+  max-width: 46em;
+  font-size: 1.1rem;
+  line-height: 1.56;
+  color: var(--text-2);
+}
+
+.heroNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1.8rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.85rem;
+  padding: 0.55rem 1.25rem;
+  border-radius: var(--r-pill);
+  border: 0;
+  font-weight: 700;
+  font-size: 0.93rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  max-width: 100%;
+  transition: background-color var(--t-fast) var(--ease-std),
+    transform var(--t-fast) var(--ease-std);
+}
+
+.btn:active {
+  transform: scale(0.985);
+}
+
+.btnInk {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.btnInk:hover {
+  background: var(--ink-2);
+  color: #ffffff;
+}
+
+.btnLine {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.btnLine:hover {
+  background: var(--well);
+}
+
+.btnLime {
+  background: var(--lime);
+  color: var(--ink);
+}
+
+.btnLime:hover {
+  background: var(--lime-2);
+}
+
+/* Problem cards */
+.problemGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.05rem;
+}
+
+.problemCard {
+  min-width: 0;
+  padding: 1.3rem 1.4rem;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  border-top: 3px solid var(--ink);
+}
+
+.problemNo {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.problemCard h2 {
+  margin: 0.45rem 0 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.22rem;
+  line-height: 1.24;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.problemCard p {
+  margin: 0.55rem 0 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+/* Honest Scope Banner */
+.scopeBanner {
+  margin-top: 1.35rem;
+  padding: 1.25rem 1.45rem;
+  border-radius: var(--r-lg);
+  background: var(--ink);
+  color: #ffffff;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.9rem 1.5rem;
+  align-items: center;
+}
+
+.scopeBanner h3 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.22rem;
+  color: var(--lime);
+}
+
+.scopeBanner p {
+  margin: 0.35rem 0 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--on-ink);
+}
+
+.scopePill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.85rem;
+  border-radius: var(--r-pill);
+  background: rgba(201, 241, 88, 0.16);
+  border: 1px solid rgba(201, 241, 88, 0.42);
+  color: var(--lime);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Section Headers */
+.secHead {
+  max-width: 46rem;
+  margin-bottom: clamp(1.35rem, 2.8vw, 2rem);
+}
+
+.secTitle {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.75rem, 3.2vw, 2.6rem);
+  line-height: 1.16;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.secLede {
+  margin: 0.75rem 0 0;
+  font-size: 1.02rem;
+  line-height: 1.52;
+  color: var(--text-2);
+}
+
+/* 4-Step Visual Money-Safety Diagram */
+.diagramWrap {
+  padding: clamp(1.2rem, 2.5vw, 1.85rem);
+  border-radius: var(--r-xl);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.flowList {
+  --flow-gap: 2.1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem var(--flow-gap);
+}
+
+.flowStep {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.2rem 1.25rem;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.flowStepAccent {
+  background: var(--lime-soft);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.flowStepHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.flowNum {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.6rem;
+  background: var(--ink);
+  color: var(--lime);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 700;
+  flex: none;
+}
+
+.flowTag {
+  font-family: var(--mono);
+  font-stretch: 87.5%;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.flowTitle {
+  margin: 0.15rem 0 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.12rem;
+  line-height: 1.24;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.flowDesc {
+  margin: 0;
+  font-size: 0.89rem;
+  line-height: 1.46;
+  color: var(--text-2);
+}
+
+.flowEvidence {
+  margin-top: auto;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--line);
+  font-family: var(--mono);
+  font-stretch: 87.5%;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.flowArrow {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: var(--flow-gap);
+  height: 2px;
+  background: var(--ink);
+  transform: translateY(-50%);
+}
+
+.flowArrow::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -5px;
+  border-style: solid;
+  border-width: 6px 0 6px 8px;
+  border-color: transparent transparent transparent var(--ink);
+}
+
+/* Interactive Concept Glossary */
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1.35rem;
+}
+
+.filterBtn {
+  appearance: none;
+  min-height: 2.55rem;
+  padding: 0.4rem 0.95rem;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  transition: background-color var(--t-fast) var(--ease-std),
+    border-color var(--t-fast) var(--ease-std);
+}
+
+.filterBtn:hover {
+  background: var(--well);
+  border-color: var(--ink);
+}
+
+.filterBtn[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.filterCount {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  opacity: 0.82;
+}
+
+.glossaryGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.glossCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 1.3rem 1.4rem;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.glossCat {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 0.2rem 0.62rem;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.glossCard h3 {
+  margin: 0.1rem 0 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.24rem;
+  line-height: 1.24;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.glossPlain {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.glossExample {
+  margin: auto 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--line);
+  font-size: 0.86rem;
+  line-height: 1.46;
+  color: var(--ink);
+}
+
+.glossExample b {
+  font-weight: 800;
+}
+
+/* 6-Workspace Advanced Roadmap */
+.roadmapGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.roadmapGroup {
+  padding: clamp(1.15rem, 2.4vw, 1.75rem);
+  border-radius: var(--r-xl);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  min-width: 0;
+}
+
+.roadmapGroupSim {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.groupHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.1rem;
+}
+
+.groupTitle {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1.18rem, 2vw, 1.45rem);
+  line-height: 1.22;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.groupNote {
+  margin: 0.3rem 0 0;
+  font-size: 0.92rem;
+  line-height: 1.46;
+  color: var(--text-2);
+  max-width: 50em;
+}
+
+.groupTag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.85rem;
+  padding: 0 0.75rem;
+  border-radius: var(--r-pill);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.groupTagOps {
+  background: var(--ok-soft);
+  color: var(--ok);
+  box-shadow: inset 0 0 0 1.5px rgba(27, 107, 74, 0.28);
+}
+
+.groupTagSim {
+  background: var(--warn-soft);
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1.5px rgba(143, 84, 0, 0.28);
+}
+
+.wsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.wsCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 1.25rem 1.3rem;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.wsCardOps {
+  border-top: 3px solid var(--ink);
+}
+
+.wsCardSim {
+  border-top: 3px solid var(--warn);
+}
+
+.wsTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.wsCatChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.wsIconBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  flex: none;
+}
+
+.wsIconLive {
+  background: var(--ok-soft);
+  color: var(--ok);
+  box-shadow: inset 0 0 0 1px rgba(27, 107, 74, 0.24);
+}
+
+.wsIconHybrid {
+  background: var(--lime-soft);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(10, 46, 64, 0.22);
+}
+
+.wsIconSim {
+  background: var(--warn-soft);
+  color: var(--warn);
+  box-shadow: inset 0 0 0 1px rgba(143, 84, 0, 0.24);
+}
+
+.wsCatText {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-2);
+  line-height: 1.25;
+}
+
+.wsStepCode {
+  font-family: var(--mono);
+  font-stretch: 87.5%;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.wsPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.62rem;
+  border-radius: var(--r-pill);
+  font-size: 0.73rem;
+  font-weight: 700;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wsPillLive {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.wsPillHybrid {
+  background: var(--lime-soft);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(10, 46, 64, 0.22);
+}
+
+.wsPillSim {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.wsTitle {
+  margin: 0.1rem 0 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 1.24rem;
+  line-height: 1.24;
+  letter-spacing: -0.008em;
+  color: var(--ink);
+}
+
+.wsGuide {
+  margin: 0;
+  font-size: 0.93rem;
+  line-height: 1.48;
+  color: var(--text-2);
+}
+
+.wsWhen {
+  margin: 0.15rem 0 0;
+  padding-top: 0.55rem;
+  border-top: 1px dashed var(--line);
+  font-size: 0.84rem;
+  line-height: 1.44;
+  color: var(--muted);
+}
+
+.wsWhen b {
+  color: var(--ink);
+}
+
+.wsOpenBtn {
+  margin-top: auto;
+  padding-top: 0.6rem;
+}
+
+.wsBtn {
+  width: 100%;
+  min-height: 2.65rem;
+  padding: 0.5rem 1rem;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 0.89rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: background-color var(--t-fast) var(--ease-std),
+    color var(--t-fast) var(--ease-std);
+}
+
+.wsBtn:hover {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+/* Footer */
+.foot {
+  padding: 1.6rem var(--gut) 2.2rem;
+  border-top: 1.5px solid var(--line);
+  background: var(--paper);
+}
+
+.footInner {
+  max-width: 1240px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+}
+
+.footText {
+  margin: 0;
+  max-width: 48em;
+  font-size: 0.88rem;
+  line-height: 1.48;
+  color: var(--muted);
+}
+
+.footLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+@media (max-width: 1060px) {
+  .flowList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --flow-gap: 1.25rem;
+    gap: 1.25rem;
+  }
+  .flowArrow {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .problemGrid,
+  .glossaryGrid,
+  .wsGrid,
+  .scopeBanner {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .flowList {
+    grid-template-columns: 1fr;
+    gap: 1.6rem;
+  }
+  .flowArrow {
+    display: block;
+    left: 2rem;
+    top: 100%;
+    width: 2px;
+    height: 1.6rem;
+    transform: none;
+  }
+  .flowArrow::after {
+    right: auto;
+    top: auto;
+    left: -5px;
+    bottom: 0;
+    border-width: 8px 6px 0 6px;
+    border-color: var(--ink) transparent transparent transparent;
+  }
+  .scopePill {
+    white-space: normal;
+  }
+  .btn {
+    width: 100%;
+  }
+}

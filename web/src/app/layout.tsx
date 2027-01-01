@@ -1,22 +1,22 @@
 import type { Metadata } from "next";
-import { Funnel_Display, Funnel_Sans, Martian_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Inter, JetBrains_Mono } from "next/font/google";
+import { UiPreferencesProvider } from "@/lib/ui-preferences";
 import "./globals.css";
 
-const displayFont = Funnel_Display({
-  subsets: ["latin"],
+const displayFont = Plus_Jakarta_Sans({
+  subsets: ["latin", "latin-ext"],
   variable: "--f402-display",
   display: "swap",
 });
 
-const sansFont = Funnel_Sans({
-  subsets: ["latin"],
+const sansFont = Inter({
+  subsets: ["latin", "latin-ext"],
   variable: "--f402-sans",
   display: "swap",
 });
 
-const monoFont = Martian_Mono({
-  subsets: ["latin"],
-  axes: ["wdth"],
+const monoFont = JetBrains_Mono({
+  subsets: ["latin", "latin-ext"],
   variable: "--f402-mono",
   display: "swap",
 });
@@ -35,7 +35,9 @@ export default function RootLayout({
       lang="en"
       className={`${displayFont.variable} ${sansFont.variable} ${monoFont.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <UiPreferencesProvider>{children}</UiPreferencesProvider>
+      </body>
     </html>
   );
 }

@@ -8,14 +8,20 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
-    "test": "node --experimental-strip-types --test --test-isolation=none src/lib/stellar/format.test.ts src/lib/stellar/evidence.test.ts src/app/api/mission/live/route.test.ts src/lib/sandbox/policy-engine.test.ts src/lib/stellar/cfo-receipt.test.ts src/lib/sandbox/policy-compare.test.ts src/lib/checkout/checkout-state.test.ts src/lib/rescue/mission-rescue.test.ts",
-    "check:no-mock": "node scripts/check-no-mock.mjs"
+    "test": "node --experimental-strip-types --test --test-isolation=none src/lib/i18n.test.ts src/lib/navigation.test.ts src/lib/stellar/format.test.ts src/lib/stellar/evidence.test.ts src/app/api/mission/live/route.test.ts src/lib/sandbox/policy-engine.test.ts src/lib/stellar/cfo-receipt.test.ts src/lib/sandbox/policy-compare.test.ts src/lib/checkout/checkout-state.test.ts src/lib/rescue/mission-rescue.test.ts src/lib/sandbox/treasury.test.ts src/lib/sandbox/forecast.test.ts src/lib/sandbox/reconcile-import.test.ts src/lib/sandbox/finance-ai.test.ts src/app/api/treasury/ai-brief/route.test.ts src/lib/sandbox/pool-guard.test.ts src/lib/stellar/pool-live.test.ts src/app/api/treasury/pool-live/route.test.ts src/lib/stellar/reconcile.test.ts src/app/reconcile/fields.test.ts src/lib/stellar/decode.test.ts src/lib/stellar/lookup.test.ts src/app/api/mission/payments/route.test.ts",
+    "check:no-mock": "node scripts/check-no-mock.mjs",
+    "predev": "node scripts/prepare-reader.mjs",
+    "prebuild": "node scripts/prepare-reader.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/tur": "1.0.0",
     "next": "^15.5.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tesseract.js": "6.0.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

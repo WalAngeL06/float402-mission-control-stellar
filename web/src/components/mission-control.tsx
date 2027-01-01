@@ -28,8 +28,10 @@ import {
   type StageNumber,
   type StageTimelineSnapshot,
 } from "@/lib/stellar/evidence";
-import { AppTopbar } from "@/components/brand";
+import { MissionShell } from "@/components/mission-shell";
 import CfoMissionReceipt from "@/components/cfo-mission-receipt";
+import type { Lang } from "@/lib/i18n";
+import { useUiPreferences } from "@/lib/ui-preferences";
 import s from "@/app/mission.module.css";
 
 type MissionControlProps = {
@@ -72,6 +74,156 @@ function roleTagClassForTone(tone: BadgeTone): string {
   return s.roleTagAmber;
 }
 
+function localizeMissionStatus(label: string, lang: Lang): string {
+  if (lang !== "tr") return label;
+  if (label === "ACTIVE") return "AKTİF";
+  if (label === "CLOSED") return "KAPALI";
+  if (label === "EXPIRED") return "SÜRESİ DOLDU";
+  if (label === "UNVERIFIED") return "DOĞRULANMADI";
+  return label;
+}
+
+function localizeGrantStatus(label: string, lang: Lang): string {
+  if (lang !== "tr") return label;
+  if (label === "ACTIVE") return "AKTİF";
+  if (label === "REVOKED") return "İPTAL EDİLDİ";
+  if (label === "EXPIRED") return "SÜRESİ DOLDU";
+  if (label === "EXHAUSTED") return "TÜKENDİ";
+  if (label === "RECLAIMED ON CLOSE") return "KAPANIŞTA GERİ ALINDI";
+  if (label === "ISOLATED & SAFE") return "İZOLASYONLU VE GÜVENLİ";
+  if (label === "SIMULATION REJECTED") return "SİMÜLASYON REDDEDİLDİ";
+  if (label === "UNKNOWN") return "BİLİNMİYOR";
+  return label;
+}
+
+function localizeLedgerDisplay(display: string, lang: Lang): string {
+  if (lang !== "tr") return display;
+  if (display === "Unavailable") return "Kullanılamıyor";
+  return display
+    .replace(" (historical snapshot, non-atomic)", " (tarihsel anlık görüntü, atomik değil)")
+    .replace(" (historical snapshot)", " (tarihsel anlık görüntü)")
+    .replace(" (non-atomic reads)", " (atomik olmayan okumalar)");
+}
+
+function formatStroopsCaption(stroopsStr: string, lang: Lang): string {
+  const val = BigInt(stroopsStr);
+  if (lang === "tr") {
+    return `${val.toLocaleString("tr-TR")} stroop`;
+  }
+  return `${val.toLocaleString("en-US")} stroops`;
+}
+
+function localizeVendorName(name: string, lang: Lang): string {
+  if (lang !== "tr") return name;
+  if (name === "Research Data API") return "Araştırma Veri API";
+  if (name === "Vision Inference API") return "Görsel Çıkarım API";
+  if (name === "Research Vendor") return "Araştırma Tedarikçisi";
+  if (name === "Vision Vendor") return "Görsel Tedarikçisi";
+  return name;
+}
+
+function localizeActorName(actor: string, lang: Lang): string {
+  if (lang !== "tr") return actor;
+  if (actor === "owner") return "Şirket Sahibi";
+  if (actor === "manager") return "Yönetici";
+  if (actor === "research") return "Araştırma Ajanı";
+  if (actor === "vision") return "Görsel Ajan";
+  return actor;
+}
+
+const TX_LABEL_TR: Record<string, string> = {
+  "Upload MissionVault v2 WASM (19,235 bytes)": "MissionVault v2 WASM yükleme (19.235 bayt)",
+  "Deploy MissionVault v2 contract instance": "MissionVault v2 sözleşme örneğini dağıtma",
+  "Owner approves (research, vendor_research) whitelist pair":
+    "Şirket Sahibi (Araştırma Ajanı, Araştırma Tedarikçisi) izin listesi eşleşmesini onaylar",
+  "Owner approves (vision, vendor_vision) whitelist pair":
+    "Şirket Sahibi (Görsel Ajan, Görsel Tedarikçisi) izin listesi eşleşmesini onaylar",
+  "Owner funds MissionVault v2 with 1.00 USDC":
+    "Şirket Sahibi MissionVault v2 kasasına 1.00 USDC fonlar",
+  "Manager delegates 0.40 USDC cap to approved Research pair (0.20 max/tx)":
+    "Yönetici onaylı Araştırma eşleşmesine 0.40 USDC tahsis eder (işlem başına en fazla 0.20)",
+  "Manager delegates 0.30 USDC cap to approved Vision pair (0.25 max/tx)":
+    "Yönetici onaylı Görsel eşleşmesine 0.30 USDC tahsis eder (işlem başına en fazla 0.25)",
+  "Research pays 0.12 USDC to Research Vendor":
+    "Araştırma Ajanı, Araştırma Tedarikçisine 0.12 USDC öder",
+  "Vision pays 0.10 USDC to Vision Vendor":
+    "Görsel Ajan, Görsel Tedarikçisine 0.10 USDC öder",
+  "Research pays 0.08 USDC after Stage 3 rejections":
+    "Araştırma Ajanı, 3. aşama redlerinden sonra 0.08 USDC öder",
+  "Owner closes mission and reclaims 0.70 USDC":
+    "Şirket Sahibi görevi kapatır ve 0.70 USDC iade alır",
+};
+
+const REJ_LABEL_TR: Record<string, string> = {
+  pay_over_cap: "Görsel Ajan yalnızca 0.20 USDC kalan bakiye ile 0.25 USDC ödemeyi dener",
+  pay_wrong_vendor: "Görsel Ajan onaysız Araştırma Tedarikçisine 0.05 USDC ödemeyi dener",
+  unauthorized_close: "Yönetici hazine fonlarını çekmek için close() çağırmayı dener",
+  grant_unapproved_pair:
+    "Yönetici onaysız (Araştırma Ajanı, Görsel Tedarikçisi) eşleşmesine 0.10 USDC tahsis etmeyi dener",
+  unauthorized_approve_pair:
+    "Yönetici Şirket Sahibi izin listesini aşmak için approve_pair() çağırmayı dener",
+};
+
+const PROBE_LABEL_TR: Record<string, string> = {
+  post_close_pay_unsigned_probe: "Kapalı v2 sözleşmesine karşı imzasız ödeme simülasyonu",
+  post_close_grant_unsigned_probe: "Kapalı v2 sözleşmesine karşı imzasız tahsis simülasyonu",
+};
+
+function localizeRejectionNote(rej: RejectedSimulationRecord, lang: Lang): string {
+  if (lang !== "tr") return rej.closedContractNote;
+  if (rej.rejectionKind === "missing_owner_signature") {
+    return "Görev AKTİF iken yakalanan tarihsel 3. Aşama CLI kaydıdır; Yönetici hesabı Şirket Sahibi imza anahtarına sahip olmadığı için işlem yerelde durduruldu.";
+  }
+  return "Görev AKTİF iken yakalanan tarihsel 3. Aşama CLI kaydıdır; Soroban simülasyonu sırasında durduruldu. Artık KAPALI olan sözleşmede imzasız ödeme veya tahsis denemeleri Görev Aktif Değil (#4) hatası döndürür.";
+}
+
+function localizeStageCopy(
+  stage: StageTimelineSnapshot,
+  assetSymbol: string,
+  lang: Lang,
+): { title: string; narrative: string; highlightAction: string } {
+  if (lang !== "tr") {
+    return {
+      title: stage.title,
+      narrative: stage.narrative,
+      highlightAction: stage.highlightAction,
+    };
+  }
+  switch (stage.stage) {
+    case 1:
+      return {
+        title: "İzinli Liste, Fonlama ve Yetki Devri",
+        narrative: `Şirket Sahibi, (Araştırma Ajanı, Araştırma Tedarikçisi) ve (Görsel Ajan, Görsel Tedarikçisi) çiftlerini zincir üstünde izinli listeye ekler ve ${stroopsToDecimal(stage.funded)} ${assetSymbol} fonlar. Yönetici, Araştırma Ajanına ${stroopsToDecimal(stage.research.cap)} ${assetSymbol} (işlem başına en fazla ${stroopsToDecimal(stage.research.maxPerTx)}) ve Görsel Ajana ${stroopsToDecimal(stage.vision.cap)} ${assetSymbol} (işlem başına en fazla ${stroopsToDecimal(stage.vision.maxPerTx)}) tahsis eder; ${stroopsToDecimal(stage.unlocked)} ${assetSymbol} rezervde kalır.`,
+        highlightAction: `${stage.txHashes.length} onaylı Testnet işlemi (2 izinli eşleşme + fonlama + 2 tahsis)`,
+      };
+    case 2:
+      return {
+        title: "Yetkili Ödemeler",
+        narrative: `Araştırma Ajanı kendi anahtarıyla imzalayarak Araştırma Tedarikçisine ${stroopsToDecimal(stage.research.spent)} ${assetSymbol} öder. Görsel Ajan kendi anahtarıyla imzalayarak Görsel Tedarikçisine ${stroopsToDecimal(stage.vision.spent)} ${assetSymbol} öder. Hiçbir çalışan şirket hazinesini doğrudan elinde tutmaz.`,
+        highlightAction: `MissionVault kasasından tedarikçilere ${stage.txHashes.length} gerçek ${assetSymbol} SAC transferi gerçekleşti`,
+      };
+    case 3:
+      return {
+        title: "Sözleşme ve Yetki Koruması",
+        narrative: `Tüm arayüz kontrolleri Stellar CLI ile atlanarak denenir: 3 sözleşme simülasyonu reddi (Görsel Ajan limit aşımı #15, yanlış tedarikçi #13, Yönetici çapraz eşleşme #21 PairNotApproved) ve eksik Şirket Sahibi imzası nedeniyle 2 yetkilendirme reddi (Yönetici kapanış ve izin listesi denemeleri). Sıfır fon sızıntısı.`,
+        highlightAction: `${stage.blockedAlerts.length} reddedilen deneme · ${stroopsToDecimal(0n)} ${assetSymbol} sızıntı · 0 sahte hash`,
+      };
+    case 4:
+      return {
+        title: "Hata İzolasyonu",
+        narrative: `3. aşamadaki redler görevi durdurmaz veya uyumlu çalışanları dondurmaz. Araştırma Ajanı yeni bir ${assetSymbol} ödemesini tamamlar (toplam Araştırma harcaması: ${stroopsToDecimal(stage.research.spent)} ${assetSymbol}; toplam görev harcaması: ${stroopsToDecimal(stage.spent)} ${assetSymbol}).`,
+        highlightAction: `Araştırma Ajanı ek ${assetSymbol} ödemesini zincir üstünde tamamladı`,
+      };
+    case 5:
+    default:
+      return {
+        title: "Kapanış ve İade",
+        narrative: `Şirket Sahibi kapanış çağrısı yaparak kullanılmayan ${stroopsToDecimal(stage.refunded)} ${assetSymbol} rezerv ve tahsis kalanını doğrudan hazineye geri alır. Kasa bakiyesi ${stroopsToDecimal(stage.vaultBalance)} ${assetSymbol} olarak kapanır.`,
+        highlightAction: `${stroopsToDecimal(stage.refunded)} ${assetSymbol} Şirket Sahibine iade edildi · Görev kalıcı olarak KAPALI`,
+      };
+  }
+}
+
 function WorkerCard({
   grant,
   assetSymbol,
@@ -79,6 +231,8 @@ function WorkerCard({
   vendorAddress,
   explorerBase,
   stage,
+  lang,
+  t,
 }: {
   grant: StageGrantSnapshot;
   assetSymbol: string;
@@ -86,6 +240,8 @@ function WorkerCard({
   vendorAddress: string;
   explorerBase: string;
   stage: number;
+  lang: Lang;
+  t: (en: string, tr: string) => string;
 }) {
   const spentPct = Number(shareBps(grant.spent, grant.cap)) / 100;
   const isBlocked = grant.tone === "blocked";
@@ -98,7 +254,9 @@ function WorkerCard({
           <span className={s.virtualChip} aria-hidden="true" />
           <div>
             <div className={s.virtualTitle}>
-              {grant.grantId === "research" ? "Research Agent" : "Vision Agent"}
+              {grant.grantId === "research"
+                ? t("Research Agent", "Araştırma Ajanı")
+                : t("Vision Agent", "Görsel Ajan")}
             </div>
             <div className={`${s.virtualAddr} ${s.mono}`}>
               <a
@@ -123,7 +281,9 @@ function WorkerCard({
                   : s.roleTagTeal
           }`}
         >
-          {isPausedPair ? "PAUSED (pair revoked)" : grant.statusLabel}
+          {isPausedPair
+            ? t("PAUSED (pair revoked)", "DURAKLATILDI (eşleşme iptal)")
+            : localizeGrantStatus(grant.statusLabel, lang)}
         </span>
       </div>
 
@@ -137,7 +297,7 @@ function WorkerCard({
           }}
         >
           <span style={{ color: "var(--text-dim)" }}>
-            Spent:{" "}
+            {t("Spent:", "Harcanan:")}{" "}
             <strong className={s.mono}>
               {formatAssetAmount(grant.spent, assetSymbol)}
             </strong>{" "}
@@ -157,15 +317,19 @@ function WorkerCard({
 
       <div className={s.nodeMetrics}>
         <div>
-          <small>Grant Cap</small>
+          <small>{t("Grant Cap", "Tahsis Limiti")}</small>
           <b className={s.mono}>{stroopsToDecimal(grant.cap)} {assetSymbol}</b>
         </div>
         <div>
-          <small>Max / Payment</small>
+          <small>{t("Max / Payment", "Ödeme Başına Üst Sınır")}</small>
           <b className={s.mono}>{stroopsToDecimal(grant.maxPerTx)} {assetSymbol}</b>
         </div>
         <div>
-          <small>{isPausedPair ? "Paused-Reserved (Not Spendable)" : "Remaining"}</small>
+          <small>
+            {isPausedPair
+              ? t("Paused-Reserved (Not Spendable)", "Duraklatılmış-Ayrılmış (Harcanamaz)")
+              : t("Remaining", "Kalan")}
+          </small>
           <b
             className={s.mono}
             style={{
@@ -185,10 +349,13 @@ function WorkerCard({
         <div>
           <div style={{ fontSize: "11px", color: isPausedPair ? "var(--amber)" : "var(--muted)" }}>
             {grant.pairApproved
-              ? "Owner-Approved Pair (Whitelisted)"
-              : "PAUSED (pair revoked) — reserved, not spendable"}
+              ? t("Owner-Approved Pair (Whitelisted)", "Şirket Sahibi Onaylı Eşleşme (İzinli Liste)")
+              : t(
+                  "PAUSED (pair revoked) — reserved, not spendable",
+                  "DURAKLATILDI (eşleşme iptal) — ayrılmış, harcanamaz",
+                )}
           </div>
-          <div style={{ fontWeight: 700 }}>{grant.vendorName}</div>
+          <div style={{ fontWeight: 700 }}>{localizeVendorName(grant.vendorName, lang)}</div>
         </div>
         <a
           className={`${s.mono} ${s.txLink}`}
@@ -203,11 +370,21 @@ function WorkerCard({
 
       {isBlocked && stage === 3 && (
         <div className={s.blockedBox}>
-          <strong>Contract Simulation Rejections (3A, 3B):</strong>
-          <br />• Attempted <span className={s.mono}>0.25 USDC</span> with{" "}
-          <span className={s.mono}>0.20 USDC</span> remaining →{" "}
+          <strong>
+            {t("Contract Simulation Rejections (3A, 3B):", "Sözleşme Simülasyonu Redleri (3A, 3B):")}
+          </strong>
+          <br />•{" "}
+          {t("Attempted", "Denenen:")}{" "}
+          <span className={s.mono}>0.25 USDC</span>{" "}
+          {t("with", "— kalan bakiye:")}{" "}
+          <span className={s.mono}>0.20 USDC</span>{" "}
+          {t("remaining →", "→")}{" "}
           <span className={s.mono}>Error(Contract, #15)</span>
-          <br />• Attempted paying unapproved Research Vendor →{" "}
+          <br />•{" "}
+          {t(
+            "Attempted paying unapproved Research Vendor →",
+            "Onaysız Araştırma Tedarikçisine ödeme denendi →",
+          )}{" "}
           <span className={s.mono}>Error(Contract, #13)</span>
         </div>
       )}
@@ -231,6 +408,7 @@ export default function MissionControl({
   historicalTransferTotalStroops,
   initialLive,
 }: MissionControlProps) {
+  const { lang, t } = useUiPreferences();
   const [activeStageNum, setActiveStageNum] = useState<StageNumber>(5);
   const staticEvidence = useMemo(() => getStaticEvidence(), []);
   const pinned = staticEvidence.initialSnapshot;
@@ -290,11 +468,49 @@ export default function MissionControl({
     invariantBadgeLabel,
   } = presentation;
 
-  const ledgerDisplay = formatLedgerRangeLabel(
-    live.ledgerRange,
-    live.atomicLedgerRead,
-    live.latestLedger,
+  const ledgerDisplay = localizeLedgerDisplay(
+    formatLedgerRangeLabel(
+      live.ledgerRange,
+      live.atomicLedgerRead,
+      live.latestLedger,
+    ),
+    lang,
   );
+
+  const displayStateBadge =
+    lang === "tr"
+      ? isSnapshotFallback
+        ? "ÖNBELLEK ANLIK GÖRÜNTÜSÜ"
+        : isVerificationFailed
+          ? "DOĞRULAMA BAŞARISIZ"
+          : isCachedVerified
+            ? `ÖNBELLEKTEN DOĞRULANDI (TTL) · ${live.observedAtUtc} · yaş ${formatCacheAge(live.cacheAgeMs)}`
+            : "CANLI DOĞRULANDI"
+      : stateBadgeLabel;
+
+  const displayWasmBadge =
+    lang === "tr"
+      ? isSnapshotFallback
+        ? `ANLIK GÖRÜNTÜ WASM (${live.wasmByteLength} B)`
+        : isVerificationFailed
+          ? live.wasmHashMatches
+            ? "WASM HASH TAMAM · VERİ DOĞRULANMADI"
+            : "WASM HASH UYUŞMAZLIĞI"
+          : `WASM SHA-256 EŞLEŞTİ (${live.wasmByteLength} B)`
+      : wasmBadgeLabel;
+
+  const displayInvariantBadge =
+    lang === "tr"
+      ? isSnapshotFallback
+        ? "ANLIK GÖRÜNTÜ MUHASEBE DENGESİ"
+        : isVerificationFailed || !live.invariantOk
+          ? "DOĞRULAMA BAŞARISIZ"
+          : isCachedVerified
+            ? "✓ ÖNBELLEKTEN DOĞRULANMIŞ MUHASEBE DENGESİ"
+            : "✓ CANLI MUHASEBE DENGESİ GEÇTİ"
+      : invariantBadgeLabel;
+
+  const localizedStage = localizeStageCopy(stage, assetSymbol, lang);
 
   const grantPartition = live.grants
     ? partitionGrantRemainingStroops(live.grants, derivePartitionContextFromLivePayload(live))
@@ -311,13 +527,14 @@ export default function MissionControl({
 
   return (
     <>
-      <AppTopbar
+      <MissionShell
         active="panel"
         rightSlot={
           <>
             <span className={s.netPill}>
               <span className={dotClass} />
-              STELLAR TESTNET · Protocol {live.protocolVersion || "?"} · Ledger{" "}
+              STELLAR TESTNET · {t("Protocol", "Protokol")} {live.protocolVersion || "?"} ·{" "}
+              {t("Ledger", "Defter")}{" "}
               <strong className={s.mono}>{ledgerDisplay}</strong>
             </span>
             <a
@@ -334,7 +551,7 @@ export default function MissionControl({
               target="_blank"
               rel="noreferrer"
             >
-              {assetSymbol} SAC · 7 dec
+              {assetSymbol} SAC · {t("7 dec", "7 ond.")}
             </a>
           </>
         }
@@ -344,16 +561,29 @@ export default function MissionControl({
       <section className={s.hero}>
         <div className={s.heroCopy}>
           <p className={s.eyebrow}>
-            Stellar Hacks: Full Orbit 2026 · Owner-Whitelisted AI Treasury
+            {t(
+              "Stellar Hacks: Full Orbit 2026 · Owner-Whitelisted AI Treasury",
+              "Stellar Hacks: Full Orbit 2026 · Şirket Sahibi İzin Listeli AI Hazine",
+            )}
           </p>
           <h1 className={s.heroH1}>
-            Scoped spending authority for autonomous AI teams — enforced on Soroban.
+            {t(
+              "Scoped spending authority for autonomous AI teams — enforced on Soroban",
+              "Otonom AI ekipleri için sınırlandırılmış harcama yetkisi — Soroban üzerinde zorunlu kılınır",
+            )}
           </h1>
           <p className={s.heroLede}>
-            Corporate funds stay inside <span className={s.mono}>MissionVault</span>. The
-            Owner curates an on-chain <span className={s.mono}>(worker, vendor)</span>{" "}
-            allowlist; the Manager allocates capped grants only to approved pairs without
-            withdrawal rights; workers sign directly with isolated Testnet keys.
+            {t("Corporate funds stay inside ", "Şirket fonları ")}
+            <span className={s.mono}>MissionVault</span>
+            {t(
+              ". The Owner curates an on-chain ",
+              " içinde kalır. Şirket Sahibi, zincir üstü bir ",
+            )}
+            <span className={s.mono}>{t("(worker, vendor)", "(ajan, tedarikçi)")}</span>{" "}
+            {t(
+              "allowlist; the Manager allocates capped grants only to approved pairs without withdrawal rights; workers sign directly with isolated Testnet keys.",
+              "izin listesini yönetir; Yönetici, çekim yetkisi olmadan yalnızca onaylı çiftlere limitli tahsisler yapar; çalışanlar izole Testnet anahtarlarıyla doğrudan imzalar.",
+            )}
           </p>
         </div>
 
@@ -364,27 +594,48 @@ export default function MissionControl({
             onClick={() => void refreshFromRpc()}
             disabled={loadingRpc}
           >
-            {loadingRpc ? "Querying Soroban RPC…" : "Refresh Live Soroban RPC"}
+            {loadingRpc
+              ? t("Querying Soroban RPC…", "Soroban RPC sorgulanıyor…")
+              : t("Refresh Live Soroban RPC", "Canlı Soroban RPC'yi Yenile")}
           </button>
           <div className={`${s.rpcMeta} ${s.mono}`}>
-            Read-Only RPC ·{" "}
+            {t("Read-Only RPC", "Salt Okunur RPC")} ·{" "}
             {isLiveVerified
-              ? `LIVE VERIFIED · ${live.observedAtUtc} · ${live.upstreamCallsThisRequest} calls`
+              ? t(
+                  `LIVE VERIFIED · ${live.observedAtUtc} · ${live.upstreamCallsThisRequest} calls`,
+                  `CANLI DOĞRULANDI · ${live.observedAtUtc} · ${live.upstreamCallsThisRequest} çağrı`,
+                )
               : isCachedVerified
-                ? `CACHED VERIFIED (TTL) · ${live.observedAtUtc} · age ${formatCacheAge(live.cacheAgeMs)}`
+                ? t(
+                    `CACHED VERIFIED (TTL) · ${live.observedAtUtc} · age ${formatCacheAge(live.cacheAgeMs)}`,
+                    `ÖNBELLEKTEN DOĞRULANDI (TTL) · ${live.observedAtUtc} · yaş ${formatCacheAge(live.cacheAgeMs)}`,
+                  )
                 : isVerificationFailed
-                  ? `VERIFICATION FAILED · ${live.observedAtUtc}`
-                  : `CACHED SNAPSHOT · ${live.observedAtUtc}`}
+                  ? t(
+                      `VERIFICATION FAILED · ${live.observedAtUtc}`,
+                      `DOĞRULAMA BAŞARISIZ · ${live.observedAtUtc}`,
+                    )
+                  : t(
+                      `CACHED SNAPSHOT · ${live.observedAtUtc}`,
+                      `ÖNBELLEK ANLIK GÖRÜNTÜSÜ · ${live.observedAtUtc}`,
+                    )}
           </div>
         </div>
       </section>
 
       {isVerificationFailed && (
         <div className={s.dangerBanner} role="alert">
-          <strong>VERIFICATION FAILED (Live RPC Data Rejected — Fail-Closed):</strong>{" "}
-          {typeof live.error === "string" && live.error.length > 0
-            ? live.error
-            : "On-chain verification failed."}
+          <strong>
+            {t(
+              "VERIFICATION FAILED (Live RPC Data Rejected — Fail-Closed):",
+              "DOĞRULAMA BAŞARISIZ (Canlı RPC Verisi Reddedildi — Otomatik Güvenli Durdurma):",
+            )}
+          </strong>{" "}
+          {lang === "tr"
+            ? "Canlı Soroban RPC doğrulaması başarısız oldu; doğrulanmamış veri gösterilmiyor."
+            : typeof live.error === "string" && live.error.length > 0
+              ? live.error
+              : "On-chain verification failed."}
           {live.verificationErrors.length > 0 && (
             <ul>
               {live.verificationErrors.map((errMsg, idx) => (
@@ -399,80 +650,99 @@ export default function MissionControl({
 
       {isSnapshotFallback && (
         <div className={s.warnBanner} role="status">
-          <strong>Snapshot Fallback Notice (Static Snapshot — RPC Unreachable):</strong>{" "}
-          {typeof live.error === "string" && live.error.length > 0
-            ? live.error
-            : loadingRpc
-              ? "Initial server render shows the static recorded snapshot while querying Stellar Testnet RPC…"
-              : "Displaying static fallback snapshot while Testnet RPC is unreachable."}
+          <strong>
+            {t(
+              "Snapshot Fallback Notice (Static Snapshot — RPC Unreachable):",
+              "Anlık Görüntü Yedek Bildirimi (Statik Kayıt — RPC Erişilemez):",
+            )}
+          </strong>{" "}
+          {lang === "tr"
+            ? loadingRpc
+              ? "Stellar Testnet RPC sorgulanırken doğrulanmış statik anlık görüntü gösteriliyor…"
+              : "Canlı Testnet RPC yanıtı alınamadı; doğrulanmış statik anlık görüntü gösteriliyor."
+            : typeof live.error === "string" && live.error.length > 0
+              ? live.error
+              : loadingRpc
+                ? "Initial server render shows the static recorded snapshot while querying Stellar Testnet RPC…"
+                : "Displaying static fallback snapshot while Testnet RPC is unreachable."}
         </div>
       )}
 
       {/* SECTION 1: RPC VERIFICATION */}
-      <section className={s.provenanceBand} aria-label="RPC Verification">
+      <section className={s.provenanceBand} aria-label={t("RPC Verification", "RPC Doğrulama")}>
         <div className={s.bandHeader}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <h2 className={s.bandTitle}>1. RPC Verification Status</h2>
+            <h2 className={s.bandTitle}>
+              {t("1. RPC Verification Status", "1. RPC Doğrulama Durumu")}
+            </h2>
             <span className={`${s.roleTag} ${statePillClass}`}>
-              {stateBadgeLabel}
+              {displayStateBadge}
             </span>
             <span className={`${s.roleTag} ${wasmPillClass}`}>
-              {wasmBadgeLabel}
+              {displayWasmBadge}
             </span>
           </div>
           <span className={`${s.bandMeta} ${s.mono}`}>
-            Ledger {ledgerDisplay} · Zero signers · Per-instance TTL cache
+            {t("Ledger", "Defter")} {ledgerDisplay} ·{" "}
+            {t("Zero signers · Per-instance TTL cache", "Sıfır imzalayıcı · Örnek başına TTL önbellek")}
           </span>
         </div>
 
         <div className={s.kpiGrid}>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>On-Chain Funded</div>
+            <div className={s.kpiLabel}>{t("On-Chain Funded", "Zincir Üstü Fonlanan")}</div>
             <div className={`${s.kpiValue} ${cs ? "" : s.kpiValueCrimson} ${s.mono}`}>
-              {cs ? `${stroopsToDecimal(BigInt(cs.funded))} ${assetSymbol}` : "INVALID"}
+              {cs ? `${stroopsToDecimal(BigInt(cs.funded))} ${assetSymbol}` : t("INVALID", "GEÇERSİZ")}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
-              {cs ? `${cs.funded} stroops` : "Failed strict validation"}
+              {cs ? formatStroopsCaption(cs.funded, lang) : t("Failed strict validation", "Sıkı doğrulama başarısız")}
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Verified Spent</div>
+            <div className={s.kpiLabel}>{t("Verified Spent", "Doğrulanan Harcama")}</div>
             <div className={`${s.kpiValue} ${cs ? s.kpiValueTeal : s.kpiValueCrimson} ${s.mono}`}>
-              {cs ? `${stroopsToDecimal(BigInt(cs.spent))} ${assetSymbol}` : "INVALID"}
+              {cs ? `${stroopsToDecimal(BigInt(cs.spent))} ${assetSymbol}` : t("INVALID", "GEÇERSİZ")}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
-              {cs ? `${cs.spent} stroops` : "Failed strict validation"}
+              {cs ? formatStroopsCaption(cs.spent, lang) : t("Failed strict validation", "Sıkı doğrulama başarısız")}
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Returned to Owner</div>
+            <div className={s.kpiLabel}>{t("Returned to Owner", "Şirket Sahibine İade Edilen")}</div>
             <div className={`${s.kpiValue} ${cs ? s.kpiValueAmber : s.kpiValueCrimson} ${s.mono}`}>
-              {cs ? `${stroopsToDecimal(BigInt(cs.refunded))} ${assetSymbol}` : "INVALID"}
+              {cs ? `${stroopsToDecimal(BigInt(cs.refunded))} ${assetSymbol}` : t("INVALID", "GEÇERSİZ")}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
-              {cs ? `${cs.refunded} stroops` : "Failed strict validation"}
+              {cs ? formatStroopsCaption(cs.refunded, lang) : t("Failed strict validation", "Sıkı doğrulama başarısız")}
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>{isLiveVerified ? "Live Vault Balance" : "Vault Balance"}</div>
+            <div className={s.kpiLabel}>
+              {isLiveVerified
+                ? t("Live Vault Balance", "Canlı Kasa Bakiyesi")
+                : t("Vault Balance", "Kasa Bakiyesi")}
+            </div>
             <div className={`${s.kpiValue} ${cs ? "" : s.kpiValueCrimson} ${s.mono}`}>
-              {cs ? `${stroopsToDecimal(BigInt(cs.actual_token_balance))} ${assetSymbol}` : "INVALID"}
+              {cs ? `${stroopsToDecimal(BigInt(cs.actual_token_balance))} ${assetSymbol}` : t("INVALID", "GEÇERSİZ")}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
               {cs
-                ? `Untracked surplus: ${stroopsToDecimal(BigInt(cs.untracked_surplus))}`
-                : "Failed strict validation"}
+                ? `${t("Untracked surplus:", "İzlenmeyen fazlalık:")} ${stroopsToDecimal(BigInt(cs.untracked_surplus))}`
+                : t("Failed strict validation", "Sıkı doğrulama başarısız")}
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Contract Status</div>
+            <div className={s.kpiLabel}>{t("Contract Status", "Sözleşme Durumu")}</div>
             <div className={`${s.kpiValue} ${cs ? "" : s.kpiValueCrimson} ${s.mono}`}>
-              {liveMissionState}
+              {localizeMissionStatus(liveMissionState, lang)}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
               {cs && live.approvedPairs
-                ? `${cs.grant_count} grants · ${live.approvedPairs.length} approved pairs`
-                : "Unverified contract state"}
+                ? t(
+                    `${cs.grant_count} grants · ${live.approvedPairs.length} approved pairs`,
+                    `${cs.grant_count} tahsis · ${live.approvedPairs.length} onaylı çift`,
+                  )
+                : t("Unverified contract state", "Doğrulanmamış sözleşme durumu")}
             </div>
           </div>
         </div>
@@ -487,26 +757,38 @@ export default function MissionControl({
                   : ""
             }`}
           >
-            {invariantBadgeLabel}
+            {displayInvariantBadge}
           </span>
           <span className={`${s.invariantEq} ${s.mono}`}>
             {cs
-              ? `funded (${stroopsToDecimal(BigInt(cs.funded))}) == spent (${stroopsToDecimal(
-                  BigInt(cs.spent),
-                )}) + unlocked (${stroopsToDecimal(BigInt(cs.unlocked))}) + active (${stroopsToDecimal(
-                  BigInt(cs.active_allocated),
-                )}) + refunded (${stroopsToDecimal(BigInt(cs.refunded))})`
-              : "Malformed contractStatus rejected (fail-closed)"}
+              ? lang === "tr"
+                ? `Fonlanan ${stroopsToDecimal(BigInt(cs.funded))} ${assetSymbol} = Harcanan ${stroopsToDecimal(
+                    BigInt(cs.spent),
+                  )} + Rezerv ${stroopsToDecimal(BigInt(cs.unlocked))} + Aktif ${stroopsToDecimal(
+                    BigInt(cs.active_allocated),
+                  )} + İade ${stroopsToDecimal(BigInt(cs.refunded))} ${assetSymbol}`
+                : `Funded ${stroopsToDecimal(BigInt(cs.funded))} ${assetSymbol} = Spent ${stroopsToDecimal(
+                    BigInt(cs.spent),
+                  )} + Unlocked ${stroopsToDecimal(BigInt(cs.unlocked))} + Active ${stroopsToDecimal(
+                    BigInt(cs.active_allocated),
+                  )} + Refunded ${stroopsToDecimal(BigInt(cs.refunded))} ${assetSymbol}`
+              : t(
+                  "Malformed contract status rejected (fail-closed)",
+                  "Hatalı sözleşme durumu reddedildi (Otomatik Güvenli Durdurma)",
+                )}
           </span>
         </div>
 
         <div className={s.whitelistBar}>
           <div>
             <strong>
-              On-Chain Owner Whitelist (<span className={s.mono}>list_approved_pairs()</span>):
+              {t("On-Chain Owner Whitelist:", "Zincir Üstü Şirket Sahibi İzin Listesi:")}
             </strong>{" "}
             <span className={s.mono} style={{ color: "var(--muted)", fontSize: "11px" }}>
-              WASM {live.onChainWasmHash ? `${live.onChainWasmHash.slice(0, 14)}…` : "unavailable"}
+              WASM{" "}
+              {live.onChainWasmHash
+                ? `${live.onChainWasmHash.slice(0, 14)}…`
+                : t("unavailable", "erişilemiyor")}
             </span>
           </div>
           <div className={s.pairPills}>
@@ -518,7 +800,7 @@ export default function MissionControl({
               ))
             ) : (
               <span className={`${s.roleTag} ${s.roleTagCrimson}`}>
-                approvedPairs invalid / unverified
+                {t("Approved pairs invalid / unverified", "Onaylı eşleşmeler geçersiz / doğrulanmadı")}
               </span>
             )}
           </div>
@@ -526,9 +808,15 @@ export default function MissionControl({
 
         {grantPartition && grantPartition.pausedReserved > 0n && (
           <div className={s.warnBanner} style={{ marginTop: "12px", marginBottom: 0 }}>
-            <strong>Paused Grant Budget Detected (Pair Revoked):</strong> Spendable active budget is{" "}
+            <strong>
+              {t(
+                "Paused Grant Budget Detected (Pair Revoked):",
+                "Duraklatılmış Tahsis Bütçesi Saptandı (Eşleşme İptal):",
+              )}
+            </strong>{" "}
+            {t("Spendable active budget is", "Harcanabilir aktif bütçe:")}{" "}
             <span className={s.mono}>{stroopsToDecimal(grantPartition.spendable)} {assetSymbol}</span>{" "}
-            · Paused-reserved (not spendable):{" "}
+            · {t("Paused-reserved (not spendable):", "Duraklatılmış-ayrılmış (harcanamaz):")}{" "}
             <span className={s.mono}>
               {stroopsToDecimal(grantPartition.pausedReserved)} {assetSymbol}
             </span>{" "}
@@ -542,36 +830,44 @@ export default function MissionControl({
             grantPartition.unknownTimeReserved > 0n ||
             grantPartition.revokedRemaining > 0n) && (
             <div className={s.warnBanner} style={{ marginTop: "12px", marginBottom: 0 }}>
-              <strong>Non-Spendable Grant Balances:</strong> Spendable active budget is{" "}
+              <strong>{t("Non-Spendable Grant Balances:", "Harcanamayan Tahsis Bakiyeleri:")}</strong>{" "}
+              {t("Spendable active budget is", "Harcanabilir aktif bütçe:")}{" "}
               <span className={s.mono}>{stroopsToDecimal(grantPartition.spendable)} {assetSymbol}</span>{" "}
-              · Expired:{" "}
+              · {t("Expired:", "Süresi dolmuş:")}{" "}
               <span className={s.mono}>{stroopsToDecimal(grantPartition.expiredReserved)} {assetSymbol}</span>{" "}
-              · Closed reclaimed:{" "}
+              · {t("Closed reclaimed:", "Kapanışta geri alınan:")}{" "}
               <span className={s.mono}>{stroopsToDecimal(grantPartition.closedReclaimed)} {assetSymbol}</span>{" "}
-              · Unknown time:{" "}
+              · {t("Unknown time:", "Bilinmeyen zaman:")}{" "}
               <span className={s.mono}>{stroopsToDecimal(grantPartition.unknownTimeReserved)} {assetSymbol}</span>{" "}
-              · Revoked:{" "}
+              · {t("Revoked:", "İptal edilen:")}{" "}
               <span className={s.mono}>{stroopsToDecimal(grantPartition.revokedRemaining)} {assetSymbol}</span>
             </div>
           )}
 
         <div
           className={s.balancesGrid}
-          aria-label={isLiveVerified ? "Live Testnet SAC balances" : "Testnet SAC balances"}
+          aria-label={
+            isLiveVerified
+              ? t("Live Testnet SAC balances", "Canlı Testnet SAC bakiyeleri")
+              : t("Testnet SAC balances", "Testnet SAC bakiyeleri")
+          }
         >
           {live.sacBalancesStroops && live.sacBalanceDeltasStroops ? (
             <>
               <div className={s.balanceCard}>
-                <div className={s.kpiLabel}>Vault v2 SAC Balance</div>
+                <div className={s.kpiLabel}>{t("Vault v2 SAC Balance", "Vault v2 SAC Bakiyesi")}</div>
                 <div className={s.mono} style={{ fontSize: "18px", fontWeight: 700, marginTop: "6px" }}>
                   {stroopsToDecimal(BigInt(live.sacBalancesStroops.vault))} {assetSymbol}
                 </div>
                 <div className={`${s.kpiSub} ${s.mono}`}>
-                  Historical net: {signedDeltaLabel(historicalTransferDeltasStroops.vault, assetSymbol)}
+                  {t("Historical net:", "Tarihsel net:")}{" "}
+                  {signedDeltaLabel(historicalTransferDeltasStroops.vault, assetSymbol)}
                 </div>
               </div>
               <div className={s.balanceCard}>
-                <div className={s.kpiLabel}>Research Vendor SAC Balance</div>
+                <div className={s.kpiLabel}>
+                  {t("Research Vendor SAC Balance", "Araştırma Tedarikçisi SAC Bakiyesi")}
+                </div>
                 <div
                   className={s.mono}
                   style={{ fontSize: "18px", fontWeight: 700, marginTop: "6px", color: "var(--teal)" }}
@@ -579,11 +875,14 @@ export default function MissionControl({
                   {stroopsToDecimal(BigInt(live.sacBalancesStroops.vendor_research))} {assetSymbol}
                 </div>
                 <div className={`${s.kpiSub} ${s.mono}`}>
-                  Historical net: {signedDeltaLabel(historicalTransferDeltasStroops.vendor_research, assetSymbol)}
+                  {t("Historical net:", "Tarihsel net:")}{" "}
+                  {signedDeltaLabel(historicalTransferDeltasStroops.vendor_research, assetSymbol)}
                 </div>
               </div>
               <div className={s.balanceCard}>
-                <div className={s.kpiLabel}>Vision Vendor SAC Balance</div>
+                <div className={s.kpiLabel}>
+                  {t("Vision Vendor SAC Balance", "Görsel Tedarikçisi SAC Bakiyesi")}
+                </div>
                 <div
                   className={s.mono}
                   style={{ fontSize: "18px", fontWeight: 700, marginTop: "6px", color: "var(--teal)" }}
@@ -591,47 +890,67 @@ export default function MissionControl({
                   {stroopsToDecimal(BigInt(live.sacBalancesStroops.vendor_vision))} {assetSymbol}
                 </div>
                 <div className={`${s.kpiSub} ${s.mono}`}>
-                  Historical net: {signedDeltaLabel(historicalTransferDeltasStroops.vendor_vision, assetSymbol)}
+                  {t("Historical net:", "Tarihsel net:")}{" "}
+                  {signedDeltaLabel(historicalTransferDeltasStroops.vendor_vision, assetSymbol)}
                 </div>
               </div>
               <div className={s.balanceCard}>
-                <div className={s.kpiLabel}>Owner Treasury SAC Balance</div>
+                <div className={s.kpiLabel}>
+                  {t("Owner Treasury SAC Balance", "Şirket Sahibi Hazine SAC Bakiyesi")}
+                </div>
                 <div className={s.mono} style={{ fontSize: "18px", fontWeight: 700, marginTop: "6px" }}>
                   {stroopsToDecimal(BigInt(live.sacBalancesStroops.owner))} {assetSymbol}
                 </div>
                 <div className={`${s.kpiSub} ${s.mono}`}>
-                  Historical net: {signedDeltaLabel(historicalTransferDeltasStroops.owner, assetSymbol)} · Total moved:{" "}
+                  {t("Historical net:", "Tarihsel net:")}{" "}
+                  {signedDeltaLabel(historicalTransferDeltasStroops.owner, assetSymbol)} ·{" "}
+                  {t("Total moved:", "Toplam hareket:")}{" "}
                   {stroopsToDecimal(BigInt(historicalTransferTotalStroops))} {assetSymbol}
                 </div>
               </div>
             </>
           ) : (
             <div className={s.dangerBanner} style={{ gridColumn: "1 / -1", marginBottom: 0 }}>
-              Malformed SAC balance response rejected (fail-closed; never defaulted to zero).
+              {t(
+                "Malformed SAC balance response rejected (fail-closed; never defaulted to zero).",
+                "Hatalı SAC bakiye yanıtı reddedildi (Otomatik Güvenli Durdurma; asla sıfıra varsayılmaz).",
+              )}
             </div>
           )}
         </div>
       </section>
 
       {/* SECTION 2: RECORDED TESTNET RUN (5-STAGE WALKTHROUGH) */}
-      <section id="tree" className={s.treeSection} aria-label="Recorded Testnet Run">
+      <section id="tree" className={s.treeSection} aria-label={t("Recorded Testnet Run", "Kayıtlı Testnet Çalıştırması")}>
         <div className={s.bandHeader}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-            <h2 className={s.bandTitle}>2. Recorded Testnet Run (5-Stage Walkthrough)</h2>
+            <h2 className={s.bandTitle}>
+              {t(
+                "2. Recorded Testnet Run (5-Stage Walkthrough)",
+                "2. Kayıtlı Testnet Çalıştırması (5 Aşamalı Akış)",
+              )}
+            </h2>
             <span className={`${s.roleTag} ${s.roleTagMuted}`}>
-              Recorded Evidence · Ledgers 6494323–6494335
+              {t("Recorded Evidence · Ledgers 6494323–6494335", "Kayıtlı Kanıt · Defterler 6494323–6494335")}
             </span>
           </div>
           <span className={`${s.bandMeta} ${s.mono}`}>
-            11 Confirmed Txs · 5 Simulation/Auth Rejections
+            {t(
+              "11 Confirmed Txs · 5 Simulation/Auth Rejections",
+              "11 Onaylı İşlem · 5 Simülasyon/Yetki Reddi",
+            )}
           </span>
         </div>
 
         <div className={s.stageHeader}>
           <h3 className={s.stageTitle}>
-            Stage {stage.stage}: {stage.title}
+            {t("Stage", "Aşama")} {stage.stage}: {localizedStage.title}
           </h3>
-          <div className={s.stagePills} role="tablist" aria-label="Mission execution stages">
+          <div
+            className={s.stagePills}
+            role="tablist"
+            aria-label={t("Mission execution stages", "Görev yürütme aşamaları")}
+          >
             {stages.map((st) => {
               const isSelected = st.stage === activeStageNum;
               const isDanger = st.stage === 3;
@@ -642,6 +961,7 @@ export default function MissionControl({
                 : isDanger
                   ? `${s.stagePill} ${s.stagePillDanger}`
                   : s.stagePill;
+              const stTitle = localizeStageCopy(st, assetSymbol, lang).title;
               return (
                 <button
                   key={st.stage}
@@ -665,7 +985,7 @@ export default function MissionControl({
                     }
                   }}
                 >
-                  {st.stage}. {st.title}
+                  {st.stage}. {stTitle}
                 </button>
               );
             })}
@@ -679,8 +999,8 @@ export default function MissionControl({
           tabIndex={0}
         >
           <div className={s.narrativeCard}>
-            <div className={s.narrativeText}>{stage.narrative}</div>
-            <span className={s.narrativeBadge}>{stage.highlightAction}</span>
+            <div className={s.narrativeText}>{localizedStage.narrative}</div>
+            <span className={s.narrativeBadge}>{localizedStage.highlightAction}</span>
           </div>
 
           <div className={s.treeCanvas}>
@@ -688,7 +1008,9 @@ export default function MissionControl({
             <div className={`${s.tierNode} ${s.tierNodeOwner}`}>
               <div className={s.nodeTop}>
                 <div>
-                  <div className={s.nodeRole}>1. Corporate Treasury (Owner)</div>
+                  <div className={s.nodeRole}>
+                    {t("1. Corporate Treasury (Owner)", "1. Şirket Hazinesi (Şirket Sahibi)")}
+                  </div>
                   <div className={`${s.nodeAddr} ${s.mono}`}>
                     <a
                       href={`${explorerBase}/account/${actors.owner.address}`}
@@ -701,22 +1023,22 @@ export default function MissionControl({
                   </div>
                 </div>
                 <span className={`${s.roleTag} ${s.roleTagTeal}`}>
-                  {stage.missionStatusLabel}
+                  {localizeMissionStatus(stage.missionStatusLabel, lang)}
                 </span>
               </div>
               <div className={s.nodeMetrics}>
                 <div>
-                  <small>MissionVault Balance</small>
+                  <small>{t("MissionVault Balance", "MissionVault Bakiyesi")}</small>
                   <b className={s.mono}>{formatAssetAmount(stage.vaultBalance, assetSymbol)}</b>
                 </div>
                 <div>
-                  <small>Unallocated Reserve</small>
+                  <small>{t("Unallocated Reserve", "Tahsis Edilmemiş Rezerv")}</small>
                   <b className={s.mono} style={{ color: "var(--amber)" }}>
                     {formatAssetAmount(stage.unlocked, assetSymbol)}
                   </b>
                 </div>
                 <div>
-                  <small>Reclaimed on Close</small>
+                  <small>{t("Reclaimed on Close", "Kapanışta Geri Alınan")}</small>
                   <b className={s.mono} style={{ color: "var(--teal)" }}>
                     {formatAssetAmount(stage.refunded, assetSymbol)}
                   </b>
@@ -730,7 +1052,9 @@ export default function MissionControl({
             <div className={`${s.tierNode} ${s.tierNodeManager}`}>
               <div className={s.nodeTop}>
                 <div>
-                  <div className={s.nodeRole}>2. Mission Manager (Scoped Delegator)</div>
+                  <div className={s.nodeRole}>
+                    {t("2. Mission Manager (Scoped Delegator)", "2. Görev Yöneticisi (Sınırlı Yetki)")}
+                  </div>
                   <div className={`${s.nodeAddr} ${s.mono}`}>
                     <a
                       href={`${explorerBase}/account/${actors.manager.address}`}
@@ -739,37 +1063,56 @@ export default function MissionControl({
                     >
                       {shortAddress(actors.manager.address)}
                     </a>{" "}
-                    · grant() only to Owner-approved pairs
+                    · {t("grant() only to Owner-approved pairs", "yalnızca Şirket Sahibi onaylı eşleşmelere tahsis")}
                   </div>
                 </div>
                 <span className={`${s.roleTag} ${s.roleTagCrimson}`}>
-                  0 Withdraw · 0 Whitelist Control
+                  {t("0 Withdraw · 0 Whitelist Control", "0 Çekim · 0 İzin Listesi Yetkisi")}
                 </span>
               </div>
               <div className={s.nodeMetrics}>
                 <div>
-                  <small>Active Allocated</small>
+                  <small>{t("Active Allocated", "Aktif Tahsis")}</small>
                   <b className={s.mono}>{formatAssetAmount(stage.activeAllocated, assetSymbol)}</b>
                 </div>
                 <div>
-                  <small>Cumulative Spent</small>
+                  <small>{t("Cumulative Spent", "Toplam Harcanan")}</small>
                   <b className={s.mono}>{formatAssetAmount(stage.spent, assetSymbol)}</b>
                 </div>
                 <div>
-                  <small>Sybil / Cross-Pair / Close</small>
-                  <b style={{ color: "var(--crimson)" }}>Rejected (Sim &amp; Auth)</b>
+                  <small>{t("Sybil / Cross-Pair / Close", "Sybil / Çapraz Çift / Kapanış")}</small>
+                  <b style={{ color: "var(--crimson)" }}>
+                    {t("Rejected (Sim & Auth)", "Reddedildi (Simülasyon ve Yetki)")}
+                  </b>
                 </div>
               </div>
               {stage.stage === 3 && (
                 <div className={s.blockedBox} style={{ marginTop: "12px" }}>
-                  <strong>Manager Boundary Probes Rejected (Stages 3C, 3D, 3E):</strong>
+                  <strong>
+                    {t(
+                      "Manager Boundary Probes Rejected (Stages 3C, 3D, 3E):",
+                      "Yönetici Sınır Denemeleri Reddedildi (Aşama 3C, 3D, 3E):",
+                    )}
+                  </strong>
                   <br />• <span className={s.mono}>close()</span> →{" "}
-                  <strong>Authorization Rejection — Missing Owner Signature</strong>
+                  <strong>
+                    {t(
+                      "Authorization Rejection — Missing Owner Signature",
+                      "Yetkilendirme Reddi — Eksik Şirket Sahibi İmzası",
+                    )}
+                  </strong>
                   <br />• <span className={s.mono}>grant(sybil, research, vendor_vision)</span> →{" "}
-                  <strong>Contract Simulation Rejection</strong> (
-                  <span className={s.mono}>Error(Contract, #21) PairNotApproved</span>)
+                  <strong>
+                    {t("Contract Simulation Rejection", "Sözleşme Simülasyonu Reddi")}
+                  </strong>{" "}
+                  (<span className={s.mono}>Error(Contract, #21) PairNotApproved</span>)
                   <br />• <span className={s.mono}>approve_pair(...)</span> →{" "}
-                  <strong>Authorization Rejection — Missing Owner Signature</strong>
+                  <strong>
+                    {t(
+                      "Authorization Rejection — Missing Owner Signature",
+                      "Yetkilendirme Reddi — Eksik Şirket Sahibi İmzası",
+                    )}
+                  </strong>
                 </div>
               )}
             </div>
@@ -786,6 +1129,8 @@ export default function MissionControl({
                 vendorAddress={actors.vendor_research.address}
                 explorerBase={explorerBase}
                 stage={stage.stage}
+                lang={lang}
+                t={t}
               />
               <WorkerCard
                 grant={stage.vision}
@@ -794,30 +1139,52 @@ export default function MissionControl({
                 vendorAddress={actors.vendor_vision.address}
                 explorerBase={explorerBase}
                 stage={stage.stage}
+                lang={lang}
+                t={t}
               />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Split Evidence Tables */}
-      <section className={s.evidenceGrid}>
+      {/* SECTION 3: RECORDED TRANSACTIONS & BLOCKED ATTEMPTS */}
+      <section aria-label={t("Recorded Transactions and Blocked Attempts", "Kayıtlı İşlemler ve Engellenen Denemeler")}>
+        <div className={s.bandHeader} style={{ marginBottom: "14px" }}>
+          <h2 className={s.bandTitle}>
+            {t(
+              "3. Recorded Transactions & Blocked Attempts",
+              "3. Kayıtlı İşlemler ve Engellenen Denemeler",
+            )}
+          </h2>
+          <span className={`${s.bandMeta} ${s.mono}`}>
+            {t(
+              `${confirmedTxs.length} Confirmed · ${rejectedSimulations.length} Rejected`,
+              `${confirmedTxs.length} Onaylı · ${rejectedSimulations.length} Reddedilen`,
+            )}
+          </span>
+        </div>
+      <div className={s.evidenceGrid}>
         <div id="ledger" className={s.panelCard}>
           <div className={s.panelHead}>
-            <h2>Recorded Testnet Transactions ({confirmedTxs.length})</h2>
+            <h3>
+              {t(
+                `Recorded Testnet Transactions (${confirmedTxs.length})`,
+                `Kayıtlı Testnet İşlemleri (${confirmedTxs.length})`,
+              )}
+            </h3>
             <span className={`${s.roleTag} ${s.roleTagTeal}`}>
-              All Confirmed · RPC Checked
+              {t("All Confirmed · RPC Checked", "Tümü Onaylı · RPC Kontrollü")}
             </span>
           </div>
           <div className={s.txTableWrap}>
             <table className={s.txTable}>
               <thead>
                 <tr>
-                  <th>Stage</th>
-                  <th>Action &amp; Signer</th>
-                  <th>Amount</th>
-                  <th>Ledger</th>
-                  <th>Explorer</th>
+                  <th>{t("Stage", "Aşama")}</th>
+                  <th>{t("Action & Signer", "İşlem ve İmzalayıcı")}</th>
+                  <th>{t("Amount", "Tutar")}</th>
+                  <th>{t("Ledger", "Defter")}</th>
+                  <th>{t("Explorer", "Gezgin")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -825,9 +1192,12 @@ export default function MissionControl({
                   <tr key={tx.txHash}>
                     <td className={s.mono}>S{tx.stage}</td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{tx.label}</div>
+                      <div style={{ fontWeight: 600 }}>
+                        {lang === "tr" ? (TX_LABEL_TR[tx.label] ?? tx.label) : tx.label}
+                      </div>
                       <div style={{ fontSize: "11px", color: "var(--muted)" }}>
-                        Signer: <span className={s.mono}>{tx.actor}</span>
+                        {t("Signer:", "İmzalayıcı:")}{" "}
+                        <span className={s.mono}>{localizeActorName(tx.actor, lang)}</span>
                       </div>
                     </td>
                     <td className={s.mono}>
@@ -855,35 +1225,52 @@ export default function MissionControl({
 
         <div id="denials" className={s.panelCard}>
           <div className={s.panelHead}>
-            <h2>Stage 3 Simulation &amp; Auth Rejections ({rejectedSimulations.length})</h2>
+            <h3>
+              {t(
+                `Stage 3 Simulation & Auth Rejections (${rejectedSimulations.length})`,
+                `3. Aşama Simülasyon ve Yetki Redleri (${rejectedSimulations.length})`,
+              )}
+            </h3>
             <span className={`${s.roleTag} ${s.roleTagCrimson}`}>
-              No Tx Hash
+              {t("No Tx Hash", "İşlem Hash'i Yok")}
             </span>
           </div>
           <div className={s.rejList}>
             {rejectedSimulations.map((rej) => (
               <div key={rej.action} className={s.rejCard}>
-                <div className={s.rejTitle}>{rej.label}</div>
+                <div className={s.rejTitle}>
+                  {lang === "tr" ? (REJ_LABEL_TR[rej.action] ?? rej.label) : rej.label}
+                </div>
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center", marginTop: "6px" }}>
                   <span className={s.rejStatus} style={{ marginTop: 0 }}>
                     {rej.rejectionKind === "contract_simulation"
-                      ? "Contract Simulation Rejection"
-                      : "Local CLI Signer Failure — Missing Owner Key"}
+                      ? t("Contract Simulation Rejection", "Sözleşme Simülasyonu Reddi")
+                      : t(
+                          "Local CLI Signer Failure — Missing Owner Key",
+                          "Yerel CLI İmzalayıcı Hatası — Eksik Şirket Sahibi Anahtarı",
+                        )}
                   </span>
                   <span className={`${s.roleTag} ${s.roleTagMuted}`}>
                     {rej.rejectionKind === "contract_simulation"
-                      ? "Rejected during simulation"
-                      : "Aborted locally before submission (not a contract simulation)"}
+                      ? t("Rejected during simulation", "Simülasyon sırasında reddedildi")
+                      : t(
+                          "Aborted locally before submission (not a contract simulation)",
+                          "Gönderim öncesi yerelde durduruldu (sözleşme simülasyonu değil)",
+                        )}
                   </span>
                 </div>
                 <div style={{ marginTop: "7px", fontSize: "12px", color: "var(--text-dim)" }}>
-                  Error: <strong className={s.mono}>{rej.errorCode}</strong>
+                  {t("Error:", "Hata:")} <strong className={s.mono}>{rej.errorCode}</strong>
                 </div>
                 <div className={`${s.rejRaw} ${s.mono}`}>{rej.rawError}</div>
                 <div className={`${s.rejCmd} ${s.mono}`}>
-                  Historical CLI Log (while mission was ACTIVE, without --send=no): {rej.historicalCommand}
+                  {t(
+                    "Historical CLI Log (while mission was ACTIVE, without --send=no):",
+                    "Tarihsel CLI Kaydı (görev AKTİF iken, --send=no olmadan):",
+                  )}{" "}
+                  {rej.historicalCommand}
                 </div>
-                <div className={s.rejNote}>{rej.closedContractNote}</div>
+                <div className={s.rejNote}>{localizeRejectionNote(rej, lang)}</div>
               </div>
             ))}
           </div>
@@ -891,15 +1278,22 @@ export default function MissionControl({
           {postCloseUnsignedProbes.length > 0 && (
             <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border)" }}>
               <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px", color: "var(--accent)" }}>
-                Dated Post-Close Simulation Logs (--send=no · #4 MissionNotActive · Not Live Tx Proof)
+                {t(
+                  "Dated Post-Close Simulation Logs (--send=no · #4 MissionNotActive · Not Live Tx Proof)",
+                  "Kapanış Sonrası Tarihli Simülasyon Kayıtları (--send=no · #4 MissionNotActive · Canlı İşlem Kanıtı Değil)",
+                )}
               </div>
               <div className={s.rejList}>
                 {postCloseUnsignedProbes.map((probe) => (
                   <div key={probe.action} className={s.rejCard}>
-                    <div className={s.rejTitle}>{probe.label}</div>
+                    <div className={s.rejTitle}>
+                      {lang === "tr" ? (PROBE_LABEL_TR[probe.action] ?? probe.label) : probe.label}
+                    </div>
                     <div style={{ fontSize: "11px", color: "var(--text-dim)", marginTop: "4px" }}>
-                      {probe.status} · <strong className={s.mono}>{probe.errorCode}</strong> · Ledger{" "}
-                      <span className={s.mono}>{probe.ledger}</span> ({probe.capturedAtUtc})
+                      {t("Rejected during simulation", "Simülasyon sırasında reddedildi")} ·{" "}
+                      <strong className={s.mono}>{probe.errorCode}</strong> ·{" "}
+                      {t("Ledger", "Defter")} <span className={s.mono}>{probe.ledger}</span> (
+                      {probe.capturedAtUtc})
                     </div>
                     <div className={`${s.rejRaw} ${s.mono}`}>{probe.rawError}</div>
                     <div className={`${s.rejCmd} ${s.mono}`}>{probe.unsignedCommand}</div>
@@ -912,21 +1306,26 @@ export default function MissionControl({
           <div style={{ marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border)" }}>
             <div style={{ fontSize: "12px", fontWeight: 700, marginBottom: "8px" }}>
               {isLiveVerified
-                ? "Live RPC Grant State"
+                ? t("Live RPC Grant State", "Canlı RPC Tahsis Durumu")
                 : isCachedVerified
-                  ? "Cached RPC Grant State"
+                  ? t("Cached RPC Grant State", "Önbellekli RPC Tahsis Durumu")
                   : isVerificationFailed
-                    ? "Unverified RPC Grant State"
-                    : "Snapshot Grant State"}{" "}
-              ({live.grants ? `${live.grants.length} records` : "unverified"})
+                    ? t("Unverified RPC Grant State", "Doğrulanmamış RPC Tahsis Durumu")
+                    : t("Snapshot Grant State", "Anlık Görüntü Tahsis Durumu")}{" "}
+              (
+              {live.grants
+                ? t(`${live.grants.length} records`, `${live.grants.length} kayıt`)
+                : t("unverified", "doğrulanmadı")}
+              )
             </div>
             {grantPartition && (
               <div className={`${s.grantBreakout} ${s.mono}`}>
                 <span>
-                  Spendable: <strong style={{ color: "var(--teal)" }}>{stroopsToDecimal(grantPartition.spendable)} {assetSymbol}</strong>
+                  {t("Spendable:", "Harcanabilir:")}{" "}
+                  <strong style={{ color: "var(--teal)" }}>{stroopsToDecimal(grantPartition.spendable)} {assetSymbol}</strong>
                 </span>
                 <span>
-                  Paused-reserved:{" "}
+                  {t("Paused-reserved:", "Duraklatılmış-ayrılmış:")}{" "}
                   <strong style={{ color: grantPartition.pausedReserved > 0n ? "var(--amber)" : "var(--muted)" }}>
                     {stroopsToDecimal(grantPartition.pausedReserved)} {assetSymbol}
                   </strong>
@@ -951,15 +1350,23 @@ export default function MissionControl({
                     }}
                   >
                     <span className={s.mono}>
-                      {g.grant_id} ({grantStatusLabel(g.computed_status, cs?.status ?? 2, g.revoked)} ·{" "}
+                      {g.grant_id} (
+                      {localizeGrantStatus(
+                        grantStatusLabel(g.computed_status, cs?.status ?? 2, g.revoked),
+                        lang,
+                      )}{" "}
+                      ·{" "}
                       {isPausedRevokedPair ? (
                         <strong style={{ color: "var(--amber)" }}>
-                          PAUSED (pair revoked) — reserved, not spendable
+                          {t(
+                            "PAUSED (pair revoked) — reserved, not spendable",
+                            "DURAKLATILDI (eşleşme iptal) — ayrılmış, harcanamaz",
+                          )}
                         </strong>
                       ) : g.pair_approved ? (
-                        "pair: ok"
+                        t("pair: ok", "eşleşme: onaylı")
                       ) : (
-                        "pair: revoked"
+                        t("pair: revoked", "eşleşme: iptal")
                       )}
                       )
                     </span>
@@ -967,7 +1374,7 @@ export default function MissionControl({
                       {stroopsToDecimal(BigInt(g.spent))} / {stroopsToDecimal(BigInt(g.cap))}{" "}
                       {assetSymbol}
                       {isPausedRevokedPair && remainingBig > 0n
-                        ? ` · reserved ${stroopsToDecimal(remainingBig)} ${assetSymbol}`
+                        ? ` · ${t("reserved", "ayrılmış")} ${stroopsToDecimal(remainingBig)} ${assetSymbol}`
                         : ""}
                     </span>
                   </div>
@@ -975,11 +1382,15 @@ export default function MissionControl({
               })
             ) : (
               <div className={s.dangerBanner} style={{ marginBottom: 0 }}>
-                Malformed grant records rejected (fail-closed).
+                {t(
+                  "Malformed grant records rejected (fail-closed).",
+                  "Hatalı tahsis kayıtları reddedildi (Otomatik Güvenli Durdurma).",
+                )}
               </div>
             )}
           </div>
         </div>
+      </div>
       </section>
 
       <CfoMissionReceipt
@@ -992,13 +1403,23 @@ export default function MissionControl({
 
       <footer className={s.footer}>
         <div>
-          <strong>Strictly Read-Only Dashboard:</strong> Zero private keys, zero owner signers,
-          and zero fund-moving public endpoints exist in this app. Contract enforcement uses Soroban{" "}
-          <span className={s.mono}>require_auth()</span> + Owner pair whitelist + SAC transfers.
+          <strong>{t("Strictly Read-Only Dashboard:", "Kesinlikle Salt Okunur Panel:")}</strong>{" "}
+          {t(
+            "Zero private keys, zero owner signers, and zero fund-moving public endpoints exist in this app. Contract enforcement uses Soroban ",
+            "Bu uygulamada sıfır gizli anahtar, sıfır şirket sahibi imzalayıcı ve fon hareketi yapan hiçbir açık uç nokta yoktur. Sözleşme denetimi Soroban ",
+          )}
+          <span className={s.mono}>require_auth()</span>{" "}
+          {t(
+            "+ Owner pair whitelist + SAC transfers.",
+            "+ Şirket Sahibi izin listesi + SAC transferleriyle sağlanır.",
+          )}
         </div>
         <div className={s.mono}>
-          WASM {wasmHash.slice(0, 12)}… · v1 fallback ({shortAddress(previousV1ContractId)}) at tag
-          v1-trusted-manager · MIT License
+          WASM {wasmHash.slice(0, 12)}… ·{" "}
+          {t(
+            `v1 fallback (${shortAddress(previousV1ContractId)}) at tag v1-trusted-manager · MIT License`,
+            `v1 yedek (${shortAddress(previousV1ContractId)}) etiket v1-trusted-manager · MIT Lisansı`,
+          )}
         </div>
       </footer>
     </>

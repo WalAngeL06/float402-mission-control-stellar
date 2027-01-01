@@ -20,7 +20,6 @@ export default function HomePage() {
       confirmedTxs={ev.confirmedTxs}
       contractSimRejectionCount={contractSimRejectionCount}
       localCliSignerFailureCount={localCliSignerFailureCount}
-      researchAgentLabel="Research Agent"
       researchVendorName={ev.actors.vendor_research.alias}
     />
   );

@@ -1,0 +1,146 @@
+.box {
+  margin-bottom: 22px;
+  padding: clamp(14px, 2vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+
+.drop, .dragging, .bar, .confirm, .pages, .ai {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ai small {
+  max-width: 42ch;
+}
+
+.drop, .dragging {
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px dashed var(--line-strong);
+  background: var(--paper);
+}
+
+.dragging {
+  background: var(--lime-soft);
+  border-color: var(--ink);
+}
+
+.box h2 {
+  font-size: 1.3rem;
+  margin-bottom: 5px;
+}
+
+.box p {
+  margin: 12px 0 0;
+  font-size: .93rem;
+}
+
+.box pre {
+  background: var(--paper);
+  font: .82rem/1.6 var(--mono);
+  overflow: auto;
+  max-height: 15rem;
+  white-space: pre-wrap;
+  padding: 14px;
+  border-radius: 10px;
+}
+
+.preview {
+  margin-top: 18px;
+}
+
+.fields {
+  margin: 16px 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fields label {
+  font-size: .88rem;
+  font-weight: 600;
+}
+
+.fields label:first-child {
+  grid-column: span 2;
+}
+
+.fields label:nth-child(2), .fields label:nth-child(n+4) {
+  grid-column: span 3;
+}
+
+.fields input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  font: .86rem/1.5 var(--mono);
+  cursor: text;
+}
+
+.confirm {
+  margin-top: 14px;
+  background: var(--warn-soft);
+  padding: 14px 16px;
+  border-radius: 14px;
+}
+
+.confirm label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: .94rem;
+}
+
+.confirm input {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin: 1px 0 0;
+}
+
+.confirm b {
+  color: var(--warn);
+}
+
+.box .confirm button, .box .drop button, .box .dragging button {
+  background: var(--lime);
+}
+
+.box .cancel {
+  margin-top: 12px;
+  background: transparent;
+}
+.list {max-height:210px;overflow:auto;margin:10px 0}
+.box .list button {display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px;width:100%;text-align:left;border-radius:8px;background:white;margin-bottom:3px}
+.list code {min-width:0;overflow-wrap:anywhere}
+.box .list [aria-pressed=true] {background:var(--lime-soft)}
+@media(max-width:650px){.box .list button{grid-template-columns:minmax(0,1fr)}}
+
+@media (max-width: 720px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fields label:nth-child(n) {
+    grid-column: auto;
+  }
+
+  .fields input {
+    font-size: 16px;
+  }
+
+  .drop button, .dragging button, .confirm button {
+    width: 100%;
+  }
+}

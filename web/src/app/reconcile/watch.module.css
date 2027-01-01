@@ -1,0 +1,69 @@
+.watch {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+
+.controls, .controls label, .results li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.controls {
+  gap: 12px 20px;
+  font-size: .9rem;
+}
+
+.controls label:first-child {
+  font-weight: 700;
+}
+
+.controls input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.status {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: .88rem;
+}
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 8px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 500 .79rem/1.5 var(--mono);
+}
+
+.results li {
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.ok, .hold {
+  font-family: var(--sans, sans-serif);
+  font-weight: 600;
+}
+
+.ok { color: var(--ok); }
+.hold { color: var(--warn); }
+
+.watch small {
+  display: block;
+  margin-top: 10px;
+}
+
+@media (max-width: 540px) {
+  .controls label { width: 100%; }
+}

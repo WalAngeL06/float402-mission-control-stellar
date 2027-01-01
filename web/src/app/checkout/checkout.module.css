@@ -161,8 +161,8 @@
   font-family: var(--display);
   font-size: clamp(1.75rem, 3.1vw, 2.65rem);
   font-weight: 800;
-  line-height: 1.06;
-  letter-spacing: -0.035em;
+  line-height: 1.1;
+  letter-spacing: -0.018em;
   margin: 0;
   color: var(--ink);
   text-wrap: balance;
@@ -213,7 +213,8 @@
   font-family: var(--display);
   font-size: 1.18rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  line-height: 1.22;
+  letter-spacing: -0.008em;
   margin: 0;
   color: var(--ink);
   text-wrap: balance;
@@ -314,7 +315,8 @@
   font-family: var(--display);
   font-weight: 800;
   font-size: 1.24rem;
-  letter-spacing: -0.02em;
+  line-height: 1.22;
+  letter-spacing: -0.008em;
   color: var(--ink);
 }
 

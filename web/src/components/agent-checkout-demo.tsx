@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppTopbar } from "@/components/brand";
+import { MissionShell } from "@/components/mission-shell";
+import { tx, type Lang } from "@/lib/i18n";
+import { useUiPreferences } from "@/lib/ui-preferences";
 import {
   CHECKOUT_RECOVERY_STORAGE_KEY,
   canRunIdempotentRetry,
@@ -133,12 +135,70 @@ function formatStroopsSafe(raw: string | undefined, symbol: string): string {
   return `${stroopsToDecimal(BigInt(raw))} ${symbol}`;
 }
 
-function previewAmountLabel(raw: string, symbol: string): string {
+function previewAmountLabel(raw: string, symbol: string, lang: Lang): string {
   const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return "Malformed integer stroops (server will reject with 400)";
+  if (!/^\d+$/.test(trimmed)) {
+    return tx(
+      lang,
+      "Malformed integer stroops (server will reject with 400)",
+      "Geçersiz tam sayı stroop değeri (sunucu 400 ile reddeder)",
+    );
+  }
   const val = BigInt(trimmed);
-  if (val <= 0n) return "Zero amount (server will reject with 400)";
+  if (val <= 0n) {
+    return tx(
+      lang,
+      "Zero amount (server will reject with 400)",
+      "Sıfır tutar (sunucu 400 ile reddeder)",
+    );
+  }
   return `${stroopsToDecimal(val)} ${symbol} (${trimmed} stroops)`;
+}
+
+function localizeDatasetTitle(ds: DatasetMeta, lang: Lang): string {
+  if (lang !== "tr") return ds.title;
+  if (ds.id === "q4-agent-spend") return "Q4 Ajan Bütçe Dağılımı ve Harcaması";
+  if (ds.id === "q4-vendor-mix") return "Q4 Onaylı Tedarikçi Ödeme Dağılımı";
+  return ds.title;
+}
+
+function localizeConnError(raw: string, lang: Lang): string {
+  if (lang !== "tr") return raw;
+  if (/failed to fetch|networkerror|load failed|aborted|abort/i.test(raw)) {
+    return "Yerel 127.0.0.1:4021 sunucusuna ulaşılamadı veya zaman aşımına uğradı.";
+  }
+  if (/unexpected response/i.test(raw)) {
+    return "Yerel sunucu beklenmeyen bir yanıt döndürdü.";
+  }
+  return raw;
+}
+
+function localizeReconcileNotice(
+  lang: Lang,
+  reconciled: ReturnType<typeof reconcileRecoveryWithServerState>,
+  saved: CheckoutRecoveryRecord,
+): string | null {
+  if (!reconciled.notice) return null;
+  if (lang !== "tr") return reconciled.notice;
+  const invShort = saved.job.invoiceId.slice(0, 10);
+  if (reconciled.outcome === "session_changed") {
+    return `Önceki bellek içi oturum sona erdi (sunucu yeniden başlatıldı veya oturum sıfırlandı). Kayıtlı iş ${saved.job.jobId} (fatura ${invShort}...) temizlendi — yeni bir demo akışı için yeni bir 402 ödeme isteği alın.`;
+  }
+  if (reconciled.outcome === "missing_on_server") {
+    return `Kayıtlı iş ${saved.job.jobId} sunucuda bulunamadı; yeni bir 402 ödeme isteği alın.`;
+  }
+  if (reconciled.outcome === "reconciled_settled") {
+    return saved.phase === "ambiguous"
+      ? `Aynı fatura (${invShort}...) uzlaştırıldı: sunucu ${saved.job.jobId} işini zaten tamamlamış (0 ek çekim).`
+      : `Etkin sunucu oturumundan tamamlanmış ${saved.job.jobId} işi geri yüklendi.`;
+  }
+  if (reconciled.outcome === "ambiguous_still_unsettled") {
+    return `Önceki yetkilendirme yanıtı düştü ve ${saved.job.jobId} hâlâ ödenmedi (teklif aşamasında). İkinci bir iş oluşturmadan tam olarak ${invShort}... faturasını göndermek için Aynı Faturayı Uzlaştır / Yeniden Dene düğmesine tıklayın.`;
+  }
+  if (reconciled.outcome === "quoted_ready") {
+    return `Aynı oturum için ödenmemiş 402 ödeme isteği ${saved.job.jobId} geri yüklendi.`;
+  }
+  return reconciled.notice;
 }
 
 function readRecoveryFromStorage(): CheckoutRecoveryRecord | null {
@@ -186,9 +246,16 @@ async function fetchLoopbackJson(path: string, init: RequestInit = {}) {
 }
 
 export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
+  const { lang, t } = useUiPreferences();
+  const langRef = useRef<Lang>(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
+
   const [connStatus, setConnStatus] = useState<ConnectionStatus>("checking");
   const [connError, setConnError] = useState<string | null>(null);
   const [browserHostname, setBrowserHostname] = useState<string>("");
+  const [origin, setOrigin] = useState<string>("http://127.0.0.1:3000");
   const [serverSessionId, setServerSessionId] = useState<string | null>(null);
   const [datasets, setDatasets] = useState<DatasetMeta[]>([
     {
@@ -235,6 +302,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
   const logCounterRef = useRef(1);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const artifactVersion = useRef(0);
   const connectionVersion = useRef(0);
@@ -254,6 +322,9 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     return () => {
       artifacts.current++;
       connections.current++;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       if (activeBlobUrlRef.current) {
         URL.revokeObjectURL(activeBlobUrlRef.current);
       }
@@ -332,12 +403,19 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: res.status,
           debited: false,
           idempotentReplay: false,
-          summary: `Fetched SVG artifact (${blob.size} bytes, ${contentType})`,
+          summary: tx(
+            langRef.current,
+            `Fetched SVG artifact (${blob.size} bytes, ${contentType})`,
+            `SVG çıktısı alındı (${blob.size} bayt, ${contentType})`,
+          ),
         });
         return true;
       } catch (err) {
         if (version !== artifactVersion.current) return;
-        const errMsg = err instanceof Error ? err.message : "Artifact delivery failed.";
+        const errMsg =
+          err instanceof Error
+            ? err.message
+            : tx(langRef.current, "Artifact delivery failed.", "Çıktı teslimatı başarısız oldu.");
         revokeArtifactUrl();
         setArtifactDeliveryStatus("failed");
         setArtifactError(errMsg);
@@ -347,7 +425,11 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: "FAIL",
           debited: false,
           idempotentReplay: false,
-          summary: `Artifact delivery failed (${errMsg}) — payment already settled; retry SVG download (0 debit).`,
+          summary: tx(
+            langRef.current,
+            `Artifact delivery failed (${errMsg}) — payment already settled; retry SVG download (0 debit).`,
+            `Çıktı teslimatı başarısız (${errMsg}) — ödeme zaten tamamlandı; SVG indirmeyi yeniden deneyin (0 çekim).`,
+          ),
         });
         return false;
       } finally {
@@ -363,7 +445,9 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       const connection = ++connectionVersion.current;
       artifactVersion.current++;
       const host = typeof window !== "undefined" ? window.location.hostname : "";
+      const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
       if (host) setBrowserHostname(host);
+      if (currentOrigin) setOrigin(currentOrigin);
 
       if (host && !isLoopbackBrowserHostname(host)) {
         revokeArtifactUrl();
@@ -371,7 +455,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         setServerSessionId(null);
         setConnStatus("hosted_offline");
         setConnError(
-          `Current page is hosted on "${host}". Local loopback checkout runs strictly on http://localhost:3000/checkout with local server 127.0.0.1:4021.`,
+          `Current page is hosted on "${host}". Local loopback checkout runs strictly on a local origin (e.g. http://127.0.0.1:3000/checkout) with local server 127.0.0.1:4021.`,
         );
         return;
       }
@@ -458,7 +542,11 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
             if (!delivered) {
               setStatusMessage({
                 tone: "brake",
-                text: `Reconciled settled invoice ${reconciled.activeQuote.invoiceId.slice(0, 10)}... (0 duplicate debit), but SVG artifact fetch failed. Use Retry SVG Download.`,
+                text: tx(
+                  langRef.current,
+                  `Reconciled settled invoice ${reconciled.activeQuote.invoiceId.slice(0, 10)}... (0 duplicate debit), but SVG artifact fetch failed. Use Retry SVG Download.`,
+                  `Tamamlanmış ${reconciled.activeQuote.invoiceId.slice(0, 10)}... faturası uzlaştırıldı (0 mükerrer çekim), ancak SVG çıktısı alınamadı. SVG İndirmeyi Yeniden Dene düğmesini kullanın.`,
+                ),
               });
               return;
             }
@@ -477,7 +565,8 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
             writeRecoveryToStorage(reconciled.record);
           }
 
-          if (reconciled.notice) {
+          const localizedNotice = localizeReconcileNotice(langRef.current, reconciled, saved);
+          if (localizedNotice) {
             setStatusMessage({
               tone:
                 reconciled.outcome === "reconciled_settled"
@@ -486,7 +575,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       reconciled.outcome === "ambiguous_still_unsettled"
                     ? "warn"
                     : "neutral",
-              text: reconciled.notice,
+              text: localizedNotice,
             });
           }
         }
@@ -510,12 +599,21 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   }, [checkServerAndLoad]);
 
   const handleCopyCommand = async (cmd: string, label: string) => {
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
     try {
       await navigator.clipboard.writeText(cmd);
-      setCopyFeedback(`Copied ${label}: ${cmd}`);
+      setCopyFeedback(t(`Copied ${label}: ${cmd}`, `${label} kopyalandı: ${cmd}`));
     } catch {
-      setCopyFeedback(`Copy unavailable; run manually: ${cmd}`);
+      setCopyFeedback(
+        t(`Copy unavailable; run manually: ${cmd}`, `Kopyalama kullanılamıyor; elle çalıştırın: ${cmd}`),
+      );
     }
+    copyTimerRef.current = setTimeout(() => {
+      setCopyFeedback(null);
+      copyTimerRef.current = null;
+    }, 3000);
   };
 
   const [quoteEdited, setQuoteEdited] = useState(false);
@@ -566,7 +664,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         writeRecoveryToStorage(rec);
         setStatusMessage({
           tone: "neutral",
-          text: `HTTP 402 Payment Required quoted for ${res.data.jobId} (${formatStroopsSafe(res.data.amountStroops, props.assetSymbol)}). Ready to authorize.`,
+          text: t(
+            `HTTP 402 Payment Required quoted for ${res.data.jobId} (${formatStroopsSafe(res.data.amountStroops, props.assetSymbol)}). Ready to authorize.`,
+            `${res.data.jobId} için HTTP 402 Ödeme İsteği oluşturuldu (${formatStroopsSafe(res.data.amountStroops, props.assetSymbol)}). Yetkilendirmeye hazır.`,
+          ),
         });
         appendLog({
           method: "POST",
@@ -574,14 +675,20 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: 402,
           debited: false,
           idempotentReplay: false,
-          summary: `402 Quote ${res.data.jobId} (${res.data.datasetId}, ${res.data.amountStroops} stroops)`,
+          summary: t(
+            `402 Quote ${res.data.jobId} (${res.data.datasetId}, ${res.data.amountStroops} stroops)`,
+            `402 Ödeme İsteği ${res.data.jobId} (${res.data.datasetId}, ${res.data.amountStroops} stroop)`,
+          ),
         });
       } else {
         // A2: Invalidate stale activeQuote on 400/403/5xx while preserving any ambiguous recovery ID
         setActiveQuote(null);
         setStatusMessage({
           tone: "brake",
-          text: `Quote rejected (HTTP ${res.status}): ${res.data?.message ?? "Request invalid."} Previous quote cleared so Authorize cannot spend stale terms.`,
+          text: t(
+            `Quote rejected (HTTP ${res.status}): ${res.data?.message ?? "Request invalid."} Previous quote cleared so Authorize cannot spend stale terms.`,
+            `Ödeme isteği reddedildi (HTTP ${res.status}): ${res.data?.message ?? "İstek geçersiz."} Yetkilendirmenin eski koşullarla harcama yapmaması için önceki teklif temizlendi.`,
+          ),
         });
         appendLog({
           method: "POST",
@@ -589,16 +696,25 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: res.status,
           debited: false,
           idempotentReplay: false,
-          summary: `Rejected quote (${res.data?.error ?? res.status}) — stale quote cleared`,
+          summary: t(
+            `Rejected quote (${res.data?.error ?? res.status}) — stale quote cleared`,
+            `Teklif reddedildi (${res.data?.error ?? res.status}) — eski teklif temizlendi`,
+          ),
         });
       }
     } catch (err) {
       // A2: Also clear stale quote on timeout / network failure, preserving ambiguous recovery
       setActiveQuote(null);
-      const errMsg = err instanceof Error ? err.message : "Network/timeout failure";
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : t("Network/timeout failure", "Ağ veya zaman aşımı hatası");
       setStatusMessage({
         tone: "brake",
-        text: `Quote request failed (${errMsg}). Stale quote disabled — request a fresh quote when connected.`,
+        text: t(
+          `Quote request failed (${errMsg}). Stale quote disabled — request a fresh quote when connected.`,
+          `Ödeme isteği başarısız oldu (${errMsg}). Eski teklif devre dışı bırakıldı — bağlandığınızda yeni bir teklif isteyin.`,
+        ),
       });
       appendLog({
         method: "POST",
@@ -606,7 +722,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         status: "ERR",
         debited: false,
         idempotentReplay: false,
-        summary: `Quote request failed (${errMsg}) — stale quote disabled`,
+        summary: t(
+          `Quote request failed (${errMsg}) — stale quote disabled`,
+          `Ödeme isteği başarısız (${errMsg}) — eski teklif devre dışı`,
+        ),
       });
     } finally {
       setBusy(false);
@@ -654,7 +773,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         writeRecoveryToStorage(ambiguous);
         setStatusMessage({
           tone: "brake",
-          text: `AMBIGUOUS AUTHORIZE OUTCOME: Response dropped on wire for ${quote.jobId} (invoice ${quote.invoiceId.slice(0, 12)}...: ${errMsg}). Do NOT mint a new quote — click Reconcile / Retry Same Invoice.`,
+          text: t(
+            `AMBIGUOUS AUTHORIZE OUTCOME: Response dropped on wire for ${quote.jobId} (invoice ${quote.invoiceId.slice(0, 12)}...: ${errMsg}). Do NOT mint a new quote — click Reconcile / Retry Same Invoice.`,
+            `BELİRSİZ YETKİLENDİRME SONUCU: ${quote.jobId} için yanıt bağlantıda düştü (fatura ${quote.invoiceId.slice(0, 12)}...: ${errMsg}). Yeni teklif OLUŞTURMAYIN — Aynı Faturayı Uzlaştır / Yeniden Dene düğmesine tıklayın.`,
+          ),
         });
         appendLog({
           method: "POST",
@@ -662,10 +784,19 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: "DROPPED",
           debited: null,
           idempotentReplay: false,
-          summary: `${label} dropped (${errMsg}) — same-invoice recovery active for ${quote.jobId}`,
+          summary: t(
+            `${label} dropped (${errMsg}) — same-invoice recovery active for ${quote.jobId}`,
+            `${label} düştü (${errMsg}) — ${quote.jobId} için aynı fatura kurtarma etkin`,
+          ),
         });
       } else {
-        setStatusMessage({ tone: "warn", text: label + ": no valid response (" + errMsg + ")." });
+        setStatusMessage({
+          tone: "warn",
+          text: t(
+            `${label}: no valid response (${errMsg}).`,
+            `${label}: geçerli yanıt alınamadı (${errMsg}).`,
+          ),
+        });
       }
       return null;
     }
@@ -693,11 +824,16 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       setRecoveryRecord(settledRec);
       writeRecoveryToStorage(settledRec);
 
-      const replayTag = res.data.idempotentReplay ? "Idempotent Replay (0 debit)" : "Settled (-debit)";
+      const replayTag = res.data.idempotentReplay
+        ? t("Idempotent Replay (0 debit)", "Mükerrer İşlem Tekrarı (0 çekim)")
+        : t("Settled (-debit)", "Tamamlandı (-çekim)");
       if (!delivered) {
         setStatusMessage({
           tone: "brake",
-          text: `${label} -> PAID / SETTLED (${res.data.receipt?.amountFormatted ?? ""} ${props.assetSymbol}), but SVG artifact delivery failed (paid ≠ delivered). Click Retry SVG Download (0 debit).`,
+          text: t(
+            `${label} -> PAID / SETTLED (${res.data.receipt?.amountFormatted ?? ""} ${props.assetSymbol}), but SVG artifact delivery failed (paid ≠ delivered). Click Retry SVG Download (0 debit).`,
+            `${label} -> ÖDENDİ / TAMAMLANDI (${res.data.receipt?.amountFormatted ?? ""} ${props.assetSymbol}), ancak SVG çıktısı teslim edilemedi (ödendi ≠ teslim edildi). SVG İndirmeyi Yeniden Dene (0 çekim) düğmesine tıklayın.`,
+          ),
         });
       } else {
         setStatusMessage({
@@ -711,7 +847,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         status: 200,
         debited: Boolean(res.data.debited),
         idempotentReplay: Boolean(res.data.idempotentReplay),
-        summary: `${label}: ${replayTag}${delivered ? "" : " (artifact fetch failed)"}`,
+        summary: `${label}: ${replayTag}${delivered ? "" : t(" (artifact fetch failed)", " (çıktı indirilemedi)")}`,
       });
       return res;
     }
@@ -731,7 +867,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
     setStatusMessage({
       tone: "brake",
-      text: `${label} -> HTTP ${res.status} Rejected (debited: false): ${res.data?.message ?? res.data?.error ?? "Policy error"}`,
+      text: t(
+        `${label} -> HTTP ${res.status} Rejected (debited: false): ${res.data?.message ?? res.data?.error ?? "Policy error"}`,
+        `${label} -> HTTP ${res.status} Reddedildi (çekim: yok): ${res.data?.message ?? res.data?.error ?? "Politika hatası"}`,
+      ),
     });
     appendLog({
       method: "POST",
@@ -739,7 +878,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       status: res.status,
       debited: false,
       idempotentReplay: false,
-      summary: `${label} rejected (${res.data?.contractError ? `#${res.data.contractError.code} ${res.data.contractError.name}` : res.data?.error ?? res.status})`,
+      summary: t(
+        `${label} rejected (${res.data?.contractError ? `#${res.data.contractError.code} ${res.data.contractError.name}` : res.data?.error ?? res.status})`,
+        `${label} reddedildi (${res.data?.contractError ? `#${res.data.contractError.code} ${res.data.contractError.name}` : res.data?.error ?? res.status})`,
+      ),
     });
     return res;
   };
@@ -749,7 +891,12 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      await authorizeExistingQuote(activeQuote, {}, "Authorize Quoted Job", true);
+      await authorizeExistingQuote(
+        activeQuote,
+        {},
+        t("Authorize Quoted Job", "Teklif Edilen İşi Yetkilendir"),
+        true,
+      );
     } finally {
       setBusy(false);
     }
@@ -776,7 +923,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         revokeArtifactUrl();
         setStatusMessage({
           tone: "warn",
-          text: `Saved invoice ${targetQuote.jobId} is no longer in the active ephemeral session (server restarted or reset). Request a new 402 quote cleanly.`,
+          text: t(
+            `Saved invoice ${targetQuote.jobId} is no longer in the active ephemeral session (server restarted or reset). Request a new 402 quote cleanly.`,
+            `Kayıtlı fatura ${targetQuote.jobId} artık etkin geçici oturumda değil (sunucu yeniden başlatıldı veya sıfırlandı). Temiz bir 402 ödeme isteği oluşturun.`,
+          ),
         });
         return;
       }
@@ -807,24 +957,41 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
           status: 200,
           debited: false,
           idempotentReplay: true,
-          summary: `Reconciled already-settled invoice ${targetQuote.invoiceId.slice(0, 10)}... (0 extra debit)`,
+          summary: t(
+            `Reconciled already-settled invoice ${targetQuote.invoiceId.slice(0, 10)}... (0 extra debit)`,
+            `Zaten tamamlanmış ${targetQuote.invoiceId.slice(0, 10)}... faturası uzlaştırıldı (0 ek çekim)`,
+          ),
         });
         setStatusMessage({
           tone: delivered ? "ok" : "brake",
           text: delivered
-            ? `Reconciled existing settlement for ${targetQuote.jobId} (invoice ${targetQuote.invoiceId.slice(0, 10)}..., 0 duplicate debit).`
-            : `Reconciled settlement for ${targetQuote.jobId} (0 extra debit), but SVG artifact download failed — click Retry SVG Download.`,
+            ? t(
+                `Reconciled existing settlement for ${targetQuote.jobId} (invoice ${targetQuote.invoiceId.slice(0, 10)}..., 0 duplicate debit).`,
+                `${targetQuote.jobId} için mevcut ödeme uzlaştırıldı (fatura ${targetQuote.invoiceId.slice(0, 10)}..., 0 mükerrer çekim).`,
+              )
+            : t(
+                `Reconciled settlement for ${targetQuote.jobId} (0 extra debit), but SVG artifact download failed — click Retry SVG Download.`,
+                `${targetQuote.jobId} ödemesi uzlaştırıldı (0 ek çekim), ancak SVG çıktısı indirilemedi — SVG İndirmeyi Yeniden Dene düğmesine tıklayın.`,
+              ),
         });
         return;
       }
 
       // Still quoted -> retry POST /authorize on EXACT same job/invoice
-      await authorizeExistingQuote(targetQuote, {}, "Retry Same Invoice", true);
+      await authorizeExistingQuote(
+        targetQuote,
+        {},
+        t("Retry Same Invoice", "Aynı Faturayı Yeniden Dene"),
+        true,
+      );
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "Reconcile request failed";
       setStatusMessage({
         tone: "brake",
-        text: `Could not reach server to reconcile ${targetQuote.jobId} (${errMsg}). Ambiguous recovery identity preserved.`,
+        text: t(
+          `Could not reach server to reconcile ${targetQuote.jobId} (${errMsg}). Ambiguous recovery identity preserved.`,
+          `${targetQuote.jobId} uzlaştırması için sunucuya ulaşılamadı (${errMsg}). Belirsiz kurtarma kimliği korundu.`,
+        ),
       });
     } finally {
       setBusy(false);
@@ -849,12 +1016,18 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         writeRecoveryToStorage(settledRec);
         setStatusMessage({
           tone: "ok",
-          text: `Artifact SVG delivered for ${activeReceipt.jobId} (0 extra debit).`,
+          text: t(
+            `Artifact SVG delivered for ${activeReceipt.jobId} (0 extra debit).`,
+            `${activeReceipt.jobId} için SVG çıktısı teslim edildi (0 ek çekim).`,
+          ),
         });
       } else if (!delivered) {
         setStatusMessage({
           tone: "brake",
-          text: `Artifact download retry failed again (0 extra debit; job ${activeReceipt.jobId} remains settled).`,
+          text: t(
+            `Artifact download retry failed again (0 extra debit; job ${activeReceipt.jobId} remains settled).`,
+            `Çıktı indirme denemesi yeniden başarısız oldu (0 ek çekim; ${activeReceipt.jobId} işi tamamlanmış durumda kalır).`,
+          ),
         });
       }
     } finally {
@@ -865,14 +1038,18 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   const handleIdempotentRetry = async () => {
     const check = canRunIdempotentRetry(activeQuote, activeReceipt, recoveryRecord);
     if (!check.allowed) {
-      setStatusMessage({ tone: "warn", text: check.reason });
+      const reason = t(
+        check.reason,
+        "Ön koşul sağlanmadı: önce bir grafik işi isteyip yetkilendirin (veya belirsiz bir yetkilendirmeyi uzlaştırın). Mükerrer işlem koruması asla yeni bir iş oluşturmaz veya bakiye düşmez.",
+      );
+      setStatusMessage({ tone: "warn", text: reason });
       appendLog({
         method: "LOCAL",
         path: "PRECONDITION_NOT_MET",
         status: "BLOCKED",
         debited: false,
         idempotentReplay: false,
-        summary: check.reason,
+        summary: reason,
       });
       return;
     }
@@ -883,7 +1060,12 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
     connectionVersion.current++;
     setBusy(true);
     try {
-      await authorizeExistingQuote(check.targetQuote as QuotePayload, {}, "Idempotent Retry", false);
+      await authorizeExistingQuote(
+        check.targetQuote as QuotePayload,
+        {},
+        t("Idempotent Retry", "Mükerrer İşlem Tekrarı"),
+        false,
+      );
     } finally {
       setBusy(false);
     }
@@ -892,14 +1074,24 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
   const handleTamperedConflict = async () => {
     const check = canRunTamperedConflict(activeQuote, activeReceipt, recoveryRecord);
     if (!check.allowed) {
-      setStatusMessage({ tone: "warn", text: check.reason });
+      const reason =
+        recoveryRecord?.phase === "ambiguous"
+          ? t(
+              check.reason,
+              "Belirsiz yetkilendirme sonucu bekliyor: Kurcalanmış İstek testi yerine önce mevcut faturayı uzlaştırın veya yeniden deneyin.",
+            )
+          : t(
+              check.reason,
+              "Ön koşul sağlanmadı: önce en az bir grafik işini tamamlayın (0.12 USDC), ardından 0 ek çekimle Kurcalanmış İstek (409 Çakışma) testini çalıştırın.",
+            );
+      setStatusMessage({ tone: "warn", text: reason });
       appendLog({
         method: "LOCAL",
         path: "PRECONDITION_NOT_MET",
         status: "BLOCKED",
         debited: false,
         idempotentReplay: false,
-        summary: check.reason,
+        summary: reason,
       });
       return;
     }
@@ -912,7 +1104,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       await authorizeExistingQuote(
         settledQuote,
         { datasetId: swappedDataset },
-        "Tampered Payload (409 Probe)",
+        t("Tampered Payload (409 Probe)", "Kurcalanmış İstek (409 Yoklaması)"),
         false,
       );
     } finally {
@@ -940,10 +1132,15 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
       if (probeKind === "over_max") {
         quotePayload.amountStroops = "2500000";
-        label = "Over Max/Tx 0.25 USDC (#14)";
+        label = t("Over Max/Tx 0.25 USDC (#14)", "Tek İşlem Limiti Aşımı 0.25 USDC (#14)");
       } else if (probeKind === "over_cap") {
         if (recoveryRecord?.phase === "quoted") {
-          throw new Error("Finish the current quote before starting setup debits.");
+          throw new Error(
+            t(
+              "Finish the current quote before starting setup debits.",
+              "Hazırlık çekimlerine başlamadan önce mevcut ödeme isteğini tamamlayın.",
+            ),
+          );
         }
         if (remaining >= 1_200_000n && !researchGrant?.revoked) {
           let rem = remaining;
@@ -956,21 +1153,31 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
             if (stepQ.status !== 402 || !stepQ.data?.jobId) throw new Error("Setup quote failed");
             const stepQuote: QuotePayload = stepQ.data;
             if (stepQuote.sessionId !== serverSessionId) {
-              throw new Error("Session changed. Reconnect before running setup.");
+              throw new Error(
+                t(
+                  "Session changed. Reconnect before running setup.",
+                  "Oturum değişti. Hazırlığı çalıştırmadan önce yeniden bağlanın.",
+                ),
+              );
             }
-            const stepA = await authorizeExistingQuote(stepQuote, {}, "Consume Cap Step", true);
+            const stepA = await authorizeExistingQuote(
+              stepQuote,
+              {},
+              t("Consume Cap Step", "Limit Tüketim Adımı"),
+              true,
+            );
             if (!stepA || stepA.status !== 200) return;
             rem -= BigInt(stepAmt);
           }
         }
         quotePayload.amountStroops = "1200000";
-        label = "Over Grant Remaining (#15)";
+        label = t("Over Grant Remaining (#15)", "Kalan Tahsis Limiti Aşımı (#15)");
       } else if (probeKind === "bad_vendor") {
         quotePayload.vendorAddress = props.actors.vendor_vision.address;
-        label = "Unauthorized Vendor (#13)";
+        label = t("Unauthorized Vendor (#13)", "Yetkisiz Tedarikçi (#13)");
       } else if (probeKind === "wrong_actor") {
         authOverrides = { sourceAccount: props.actors.manager.address };
-        label = "Wrong Actor: Manager (LOCAL_WRONG_ACTOR)";
+        label = t("Wrong Actor: Manager (LOCAL_WRONG_ACTOR)", "Yanlış Aktör: Yönetici (LOCAL_WRONG_ACTOR)");
       }
 
       const qRes = await fetchLoopbackJson("/api/jobs/chart", {
@@ -984,12 +1191,23 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       }
       const probeQuote: QuotePayload = qRes.data;
       if (probeQuote.sessionId !== serverSessionId) {
-        throw new Error("Session changed. Reconnect before running probes.");
+        throw new Error(
+          t(
+            "Session changed. Reconnect before running probes.",
+            "Oturum değişti. Yoklamaları çalıştırmadan önce yeniden bağlanın.",
+          ),
+        );
       }
       await authorizeExistingQuote(probeQuote, { ...authOverrides, rejectOnly: true }, label, false);
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Probe request failed";
-      setStatusMessage({ tone: "brake", text: `${probeKind} probe failed (${errMsg}).` });
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : t("Probe request failed", "Yoklama isteği başarısız oldu");
+      setStatusMessage({
+        tone: "brake",
+        text: t(`${probeKind} probe failed (${errMsg}).`, `Yoklama başarısız oldu (${errMsg}).`),
+      });
     } finally {
       setBusy(false);
     }
@@ -1013,7 +1231,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
       setRawResponsePreview(JSON.stringify(res.data, null, 2));
       setStatusMessage({
         tone: res.status === 403 ? "ok" : "brake",
-        text: `Forged paid:true Probe -> HTTP ${res.status} (${res.data?.error ?? "Rejected"}, debited: ${String(res.data?.debited)})`,
+        text: t(
+          `Forged paid:true Probe -> HTTP ${res.status} (${res.data?.error ?? "Rejected"}, debited: ${String(res.data?.debited)})`,
+          `Sahte paid:true Yoklaması -> HTTP ${res.status} (${res.data?.error ?? "Reddedildi"}, çekim: ${String(res.data?.debited)})`,
+        ),
       });
       appendLog({
         method: "POST",
@@ -1021,11 +1242,17 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         status: res.status,
         debited: false,
         idempotentReplay: false,
-        summary: `Forged paid:true rejected with HTTP ${res.status}`,
+        summary: t(
+          `Forged paid:true rejected with HTTP ${res.status}`,
+          `Sahte paid:true isteği HTTP ${res.status} ile reddedildi`,
+        ),
       });
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : "Forged probe request failed";
-      setStatusMessage({ tone: "brake", text: `Forged probe failed (${errMsg}).` });
+      setStatusMessage({
+        tone: "brake",
+        text: t(`Forged probe failed (${errMsg}).`, `Sahte kanıt yoklaması başarısız (${errMsg}).`),
+      });
     } finally {
       setBusy(false);
     }
@@ -1073,8 +1300,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         summary: `${label} (${res.status})`,
       });
     } catch (err) {
-      const errMsg = err instanceof Error ? err.message : "Policy control failed";
-      setStatusMessage({ tone: "brake", text: `${label} failed (${errMsg}).` });
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : t("Policy control failed", "Kural kontrolü başarısız oldu");
+      setStatusMessage({
+        tone: "brake",
+        text: t(`${label} failed (${errMsg}).`, `${label} başarısız oldu (${errMsg}).`),
+      });
     } finally {
       setBusy(false);
     }
@@ -1111,7 +1344,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
   return (
     <>
-      <AppTopbar
+      <MissionShell
         active="checkout"
         rightSlot={
           <>
@@ -1134,12 +1367,12 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 }`}
               />
               {connStatus === "online"
-                ? "LOOPBACK 127.0.0.1:4021 CONNECTED"
+                ? t("LOOPBACK 127.0.0.1:4021 CONNECTED", "YEREL 127.0.0.1:4021 BAĞLI")
                 : connStatus === "hosted_offline"
-                  ? "PUBLIC HOSTED MODE · RUN LOCALLY"
+                  ? t("PUBLIC HOSTED MODE · RUN LOCALLY", "GENEL SUNUCU MODU · YERELDE ÇALIŞTIRIN")
                   : connStatus === "offline"
-                    ? "LOCAL SERVER OFFLINE"
-                    : "CHECKING 127.0.0.1:4021..."}
+                    ? t("LOCAL SERVER OFFLINE", "YEREL SUNUCU ÇEVRİMDIŞI")
+                    : t("CHECKING 127.0.0.1:4021...", "127.0.0.1:4021 KONTROL EDİLİYOR...")}
             </span>
             <a
               className={`${s.contractChip} ${s.mono}`}
@@ -1147,139 +1380,232 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               target="_blank"
               rel="noreferrer"
             >
-              Vault v2 {shortAddress(props.contractId)} ↗
+              {t("Vault v2", "Kasa v2")} {shortAddress(props.contractId)} ↗
             </a>
           </>
         }
       />
 
       <main className={s.shell}>
-        {/* Permanent Non-Dismissible Simulation & Ephemeral Disclaimer */}
-        <section className={s.simBanner} aria-label="Ephemeral simulation disclaimer">
+        {/* Concise Simulation & Ephemeral Notice with Collapsible Technical Details */}
+        <section
+          className={s.simBanner}
+          aria-label={t("Ephemeral simulation disclaimer", "Geçici simülasyon bildirimi")}
+        >
           <div className={s.simBannerHead}>
             <h2 className={s.simBannerTitle}>
-              LOCAL AGENT CHECKOUT SIMULATION — EPHEMERAL IN-MEMORY SESSION (NOT STANDARD x402 · 0 ON-CHAIN TXS)
+              {t(
+                "LOCAL AGENT CHECKOUT SIMULATION — EPHEMERAL SESSION (NOT STANDARD x402 · 0 ON-CHAIN TXS)",
+                "YEREL AJAN ÖDEME AKIŞI SİMÜLASYONU — GEÇİCİ OTURUM (STANDART x402 DEĞİL · 0 ZİNCİR İŞLEMİ)",
+              )}
             </h2>
-            <span className={`${s.simLayerPill} ${s.mono}`}>
-              settlementMode: &quot;local_policy_simulation_only&quot; · x402Compliant: false
+            <span className={s.simLayerPill}>
+              {t("Local Simulation Only · Excluded from CFO Receipt", "Yalnızca Yerel Simülasyon · CFO Makbuzundan Hariç")}
             </span>
           </div>
-          <p className={s.simBannerBody}>
-            This interactive demo runs strictly on loopback (<span className={s.mono}>http://localhost:3000/checkout</span>{" "}
-            → <span className={s.mono}>{LOOPBACK_BASE_URL}</span> with loopback-only CORS) and
-            evaluates spending authority via <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span>.
-            State uses <span className={s.mono}>sessionPersistence: &quot;in_memory_ephemeral_session&quot;</span>{" "}
-            (restarting the server resets balances), moves zero real USDC, and is strictly excluded from{" "}
-            <span className={s.mono}>/panel</span> Testnet CFO receipts.
-          </p>
+          <details style={{ marginTop: "6px" }}>
+            <summary style={{ cursor: "pointer", fontSize: "12px", fontWeight: 700, color: "var(--warn)" }}>
+              {t("Technical Scope & Session Details", "Teknik Kapsam ve Oturum Ayrıntıları")}
+            </summary>
+            <p className={s.simBannerBody} style={{ marginTop: "6px" }}>
+              {lang === "tr" ? (
+                <>
+                  Bu etkileşimli demo yalnızca yerel geri döngüde (
+                  <span className={s.mono}>{origin}/checkout</span> →{" "}
+                  <span className={s.mono}>{LOOPBACK_BASE_URL}</span>, yalnızca yerel CORS ile)
+                  çalışır ve harcama yetkisini{" "}
+                  <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span> üzerinden
+                  değerlendirir. Oturum bellek içidir (sunucu yeniden başlatılınca bakiyeler
+                  sıfırlanır), gerçek USDC hareket ettirmez (standart x402 protokolü değildir) ve{" "}
+                  <span className={s.mono}>/panel</span> Testnet CFO makbuzlarından kesinlikle
+                  hariçtir.
+                </>
+              ) : (
+                <>
+                  This interactive demo runs strictly on loopback (
+                  <span className={s.mono}>{origin}/checkout</span> →{" "}
+                  <span className={s.mono}>{LOOPBACK_BASE_URL}</span> with loopback-only CORS) and
+                  evaluates spending authority via{" "}
+                  <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span>. State uses
+                  an in-memory ephemeral session (restarting the server resets balances), moves zero
+                  real USDC (not standard x402), and is strictly excluded from{" "}
+                  <span className={s.mono}>/panel</span> Testnet CFO receipts.
+                </>
+              )}
+            </p>
+          </details>
         </section>
 
         <section className={s.hero}>
           <div className={s.heroCopy}>
             <p className={s.eyebrow}>
-              LOCAL CHECKOUT · HTTP 402 Quote → Policy Authorize → Two-Phase Atomic SVG Delivery
+              {t(
+                "LOCAL CHECKOUT · HTTP 402 Quote → Policy Authorize → Two-Phase Atomic SVG Delivery",
+                "YEREL ÖDEME AKIŞI · HTTP 402 Ödeme İsteği → Kural Yetkilendirme → İki Aşamalı Atomik SVG Teslimatı",
+              )}
             </p>
-            <h1 className={s.heroH1}>Agent Service Checkout Demo</h1>
+            <h1 className={s.heroH1}>
+              {t("Agent Service Checkout Demo", "Ajan Ödeme Akışı Demosu")}
+            </h1>
             <p className={s.heroLede}>
-              Test real HTTP 402 payment quoting, Soroban policy authorization for the Research
-              Worker, two-phase atomic SVG rendering, same-invoice recovery, tampered 409 rejection,
-              and negative security probes against loopback <span className={s.mono}>127.0.0.1:4021</span>.
+              {lang === "tr" ? (
+                <>
+                  Yerel <span className={s.mono}>127.0.0.1:4021</span> sunucusuna karşı gerçek HTTP
+                  402 ödeme isteğini, Araştırma Ajanı için Soroban kural yetkilendirmesini, iki
+                  aşamalı atomik SVG üretimini, aynı fatura kurtarmayı, kurcalanmış 409 reddini ve
+                  negatif güvenlik yoklamalarını test edin.
+                </>
+              ) : (
+                <>
+                  Test real HTTP 402 payment quoting, Soroban policy authorization for the Research
+                  Worker, two-phase atomic SVG rendering, same-invoice recovery, tampered 409
+                  rejection, and negative security probes against loopback{" "}
+                  <span className={s.mono}>127.0.0.1:4021</span>.
+                </>
+              )}
             </p>
           </div>
-          <div className={s.heroActions}>
-            <button
-              type="button"
-              className={s.secondaryBtn}
-              disabled={busy || connStatus === "hosted_offline"}
-              onClick={() => void checkServerAndLoad()}
-            >
-              {connStatus === "checking"
-                ? "Checking..."
-                : connStatus === "hosted_offline"
-                  ? "Local demo only"
-                  : "Refresh / Reconnect 127.0.0.1:4021"}
-            </button>
-            {isOnline && (
+          {isOnline && (
+            <div className={s.heroActions}>
+              <button
+                type="button"
+                className={s.secondaryBtn}
+                disabled={busy}
+                onClick={() => void checkServerAndLoad()}
+              >
+                {t("Refresh / Reconnect 127.0.0.1:4021", "127.0.0.1:4021 Yenile / Bağlan")}
+              </button>
               <button
                 type="button"
                 className={s.limeBtn}
                 disabled={busy}
-                onClick={() => void handlePolicyControl("/api/policy/reset", "Reset Session")}
+                onClick={() =>
+                  void handlePolicyControl(
+                    "/api/policy/reset",
+                    t("Reset Session", "Oturumu Sıfırla"),
+                  )
+                }
               >
-                Reset Ephemeral Session
+                {t("Reset Ephemeral Session", "Geçici Oturumu Sıfırla")}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* Honest Offline / Hosted Gate — ZERO Silent Mock Fallback */}
         {!isOnline && (
-          <section className={s.offlineCard} aria-label="Local server offline instructions">
+          <section
+            className={s.offlineCard}
+            aria-label={t("Local server offline instructions", "Yerel sunucu çevrimdışı talimatları")}
+          >
             <div className={s.bandHeader}>
               <h2 className={s.bandTitle}>
                 {connStatus === "hosted_offline"
-                  ? `Hosted Origin (${browserHostname}) — Run Locally on Loopback`
+                  ? t(
+                      `Hosted Origin (${browserHostname}) — Run Locally on Loopback`,
+                      `Genel Sunucu (${browserHostname}) — Yerel Geri Döngüde Çalıştırın`,
+                    )
                   : connStatus === "checking"
-                    ? "Connecting to Local Checkout Server (127.0.0.1:4021)..."
-                    : "Local Checkout Server Unreachable (127.0.0.1:4021)"}
+                    ? t(
+                        "Connecting to Local Checkout Server (127.0.0.1:4021)...",
+                        "Yerel Ödeme Sunucusuna Bağlanılıyor (127.0.0.1:4021)...",
+                      )
+                    : t(
+                        "Local Checkout Server Unreachable (127.0.0.1:4021)",
+                        "Yerel Ödeme Sunucusuna Ulaşılamıyor (127.0.0.1:4021)",
+                      )}
               </h2>
               <span className={`${s.badge} ${s.badgeBrake}`}>
-                Zero Silent Browser Mock Fallback
+                {t("Zero Silent Browser Mock Fallback", "Sessiz Sahte Tarayıcı Verisi Yok")}
               </span>
             </div>
             <p style={{ margin: 0, fontSize: "0.9rem", color: "var(--text-2)" }}>
               {connStatus === "hosted_offline"
-                ? "Hosted origins never auto-connect to 127.0.0.1 or loosen CORS. Clone the repository, run the two commands below locally, and open http://localhost:3000/checkout."
-                : "Start the loopback-only checkout server and local Next.js app using the two terminal commands below, then click Retry Connection."}{" "}
-              {connError ? <span className={s.mono}>({connError})</span> : null}
+                ? t(
+                    `Hosted origins never auto-connect to 127.0.0.1 or loosen CORS. Clone the repository, run the two commands below locally, and open ${origin}/checkout.`,
+                    `Genel sunucu adresleri asla otomatik olarak 127.0.0.1'e bağlanmaz veya CORS kuralını gevşetmez. Depoyu klonlayın, aşağıdaki iki komutu yerelde çalıştırın ve ${origin}/checkout adresini açın.`,
+                  )
+                : t(
+                    "Start the loopback-only checkout server and local Next.js app using the two terminal commands below, then click Retry Connection.",
+                    "Aşağıdaki iki terminal komutuyla yerel ödeme sunucusunu ve Next.js uygulamasını başlatın, ardından Bağlantıyı Yeniden Dene düğmesine tıklayın.",
+                  )}{" "}
+              {connStatus === "hosted_offline" && browserHostname ? (
+                <span className={s.mono}>
+                  (
+                  {t(
+                    `Current page is hosted on "${browserHostname}". Local loopback checkout runs strictly on a local origin with local server 127.0.0.1:4021.`,
+                    `Mevcut sayfa "${browserHostname}" üzerinde barındırılıyor. Yerel ödeme akışı yalnızca yerel 127.0.0.1:4021 sunucusuyla yerel adreste çalışır.`,
+                  )}
+                  )
+                </span>
+              ) : connError ? (
+                <span className={s.mono}>({localizeConnError(connError, lang)})</span>
+              ) : null}
             </p>
 
             <div className={s.cliGridTwo}>
               <div className={s.cliTermBox}>
                 <div>
-                  <strong>Terminal 1 — Local Checkout Server (127.0.0.1:4021)</strong>
+                  <strong>
+                    {t(
+                      "Terminal 1 — Local Checkout Server (127.0.0.1:4021)",
+                      "Terminal 1 — Yerel Ödeme Sunucusu (127.0.0.1:4021)",
+                    )}
+                  </strong>
                 </div>
                 <div className={s.mono}>npm ci</div>
                 <div className={s.mono}>npm run demo:agent-checkout</div>
               </div>
               <div className={s.cliTermBox}>
                 <div>
-                  <strong>Terminal 2 — Local Web UI (http://localhost:3000/checkout)</strong>
+                  <strong>
+                    {t(
+                      `Terminal 2 — Local Web UI (${origin}/checkout)`,
+                      `Terminal 2 — Yerel Web Arayüzü (${origin}/checkout)`,
+                    )}
+                  </strong>
                 </div>
                 <div className={s.mono}>cd web &amp;&amp; npm ci &amp;&amp; npm run build &amp;&amp; npm run start</div>
-                <div className={s.mono}>Open: http://localhost:3000/checkout</div>
+                <div className={s.mono}>
+                  {t(`Open: ${origin}/checkout`, `Açın: ${origin}/checkout`)}
+                </div>
               </div>
             </div>
 
             <div className={s.cliRow}>
-              <div className={`${s.cliBox} ${s.mono}`} aria-label="Start local checkout server command">
-                npm run demo:agent-checkout
-              </div>
               <button
                 type="button"
                 className={s.primaryBtn}
                 onClick={() =>
-                  void handleCopyCommand("npm run demo:agent-checkout", "Terminal 1 command")
+                  void handleCopyCommand(
+                    "npm run demo:agent-checkout",
+                    t("Terminal 1 command", "Terminal 1 komutu"),
+                  )
                 }
               >
-                Copy Start Command
+                {t("Copy Start Command", "Başlatma Komutunu Kopyala")}
               </button>
               <button
                 type="button"
                 className={s.secondaryBtn}
                 onClick={() =>
-                  void handleCopyCommand("http://localhost:3000/checkout", "Local URL")
+                  void handleCopyCommand(
+                    `${origin}/checkout`,
+                    t("Local URL", "Yerel adres"),
+                  )
                 }
               >
-                Copy localhost URL
+                {t("Copy Local URL", "Yerel Adresi Kopyala")}
               </button>
               <button
                 type="button"
                 className={s.limeBtn}
-                disabled={connStatus === "hosted_offline"}
+                disabled={busy || connStatus === "hosted_offline"}
                 onClick={() => void checkServerAndLoad()}
               >
-                Retry Connection
+                {connStatus === "checking"
+                  ? t("Checking...", "Kontrol ediliyor...")
+                  : t("Retry Connection (127.0.0.1:4021)", "Bağlantıyı Yeniden Dene (127.0.0.1:4021)")}
               </button>
             </div>
             {copyFeedback && (
@@ -1291,42 +1617,88 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
             <div style={{ marginTop: "1.35rem" }}>
               <div className={s.bandHeader}>
                 <h3 className={s.bandTitle}>
-                  Static Flow Preview ({connStatus === "hosted_offline" ? "Public Hosted Showcase" : "Local Server Offline"} — Non-Interactive)
+                  {t(
+                    `Static Flow Preview (${connStatus === "hosted_offline" ? "Public Hosted Showcase" : "Local Server Offline"} — Non-Interactive)`,
+                    `Statik Akış Önizlemesi (${connStatus === "hosted_offline" ? "Genel Sunucu Vitrin Modu" : "Yerel Sunucu Çevrimdışı"} — Etkileşimsiz)`,
+                  )}
                 </h3>
-                <span className={`${s.badge} ${s.badgeWarn}`}>Preview Only · Not Executed</span>
+                <span className={`${s.badge} ${s.badgeWarn}`}>
+                  {t("Preview Only · Not Executed", "Yalnızca Önizleme · Çalıştırılmadı")}
+                </span>
               </div>
               <div className={s.previewGrid}>
                 <article className={s.previewStep}>
-                  <div className={s.previewStepNum}>Step 1 · Quote</div>
+                  <div className={s.previewStepNum}>{t("Step 1 · Quote", "Adım 1 · Ödeme İsteği (402)")}</div>
                   <h4 className={s.previewStepTitle}>POST /api/jobs/chart → HTTP 402</h4>
                   <p className={s.previewStepText}>
-                    Returns real HTTP 402 with <span className={s.mono}>jobId</span>, 64-hex{" "}
-                    <span className={s.mono}>invoiceId</span>, <span className={s.mono}>amountStroops</span>{" "}
-                    (default 1,200,000 = 0.12 USDC), and SHA-256 <span className={s.mono}>requestFingerprint</span>.
+                    {lang === "tr" ? (
+                      <>
+                        <span className={s.mono}>jobId</span>, 64 karakterlik hex{" "}
+                        <span className={s.mono}>invoiceId</span>,{" "}
+                        <span className={s.mono}>amountStroops</span> (varsayılan 1.200.000 = 0.12
+                        USDC) ve SHA-256 <span className={s.mono}>requestFingerprint</span> ile
+                        gerçek HTTP 402 döndürür.
+                      </>
+                    ) : (
+                      <>
+                        Returns real HTTP 402 with <span className={s.mono}>jobId</span>, 64-hex{" "}
+                        <span className={s.mono}>invoiceId</span>,{" "}
+                        <span className={s.mono}>amountStroops</span> (default 1,200,000 = 0.12
+                        USDC), and SHA-256 <span className={s.mono}>requestFingerprint</span>.
+                      </>
+                    )}
                   </p>
                 </article>
                 <article className={s.previewStep}>
-                  <div className={s.previewStepNum}>Step 2 · Policy Gate</div>
+                  <div className={s.previewStepNum}>{t("Step 2 · Policy Gate", "Adım 2 · Kural Kapısı")}</div>
                   <h4 className={s.previewStepTitle}>POST /api/jobs/:id/authorize → 200</h4>
                   <p className={s.previewStepText}>
-                    Enforces immutable 402 quote binding, global policy lock, monotonic expiry clock,
-                    and two-phase SVG rendering before committing any debit.
+                    {t(
+                      "Enforces immutable 402 quote binding, global policy lock, monotonic expiry clock, and two-phase SVG rendering before committing any debit.",
+                      "Herhangi bir çekim yapmadan önce değişmez 402 teklif bağını, genel politika kilidini, monotonik süre saatini ve iki aşamalı SVG üretimini uygular.",
+                    )}
                   </p>
                 </article>
                 <article className={s.previewStep}>
-                  <div className={s.previewStepNum}>Step 3 · Artifact</div>
+                  <div className={s.previewStepNum}>{t("Step 3 · Artifact", "Adım 3 · Çıktı")}</div>
                   <h4 className={s.previewStepTitle}>GET /api/jobs/:id/artifact.svg</h4>
                   <p className={s.previewStepText}>
-                    Serves <span className={s.mono}>image/svg+xml; charset=utf-8</span> only when
-                    settled, protected by <span className={s.mono}>Content-Security-Policy</span>.
+                    {lang === "tr" ? (
+                      <>
+                        Yalnızca ödeme tamamlandığında{" "}
+                        <span className={s.mono}>Content-Security-Policy</span> korumalı{" "}
+                        <span className={s.mono}>image/svg+xml; charset=utf-8</span> çıktısını
+                        sunar.
+                      </>
+                    ) : (
+                      <>
+                        Serves <span className={s.mono}>image/svg+xml; charset=utf-8</span> only
+                        when settled, protected by{" "}
+                        <span className={s.mono}>Content-Security-Policy</span>.
+                      </>
+                    )}
                   </p>
                 </article>
                 <article className={s.previewStep}>
-                  <div className={s.previewStepNum}>Step 4 · Guardrails</div>
-                  <h4 className={s.previewStepTitle}>Recovery, 409 &amp; 403 Probes</h4>
+                  <div className={s.previewStepNum}>{t("Step 4 · Guardrails", "Adım 4 · Koruma Bariyerleri")}</div>
+                  <h4 className={s.previewStepTitle}>
+                    {t("Recovery, 409 & 403 Probes", "Kurtarma, 409 ve 403 Yoklamaları")}
+                  </h4>
                   <p className={s.previewStepText}>
-                    Reconciles dropped authorize calls on the exact same invoice without double
-                    charging, rejects tampering (409), forged <span className={s.mono}>paid:true</span> (403), and contract bounds.
+                    {lang === "tr" ? (
+                      <>
+                        Düşen yetkilendirme çağrılarını çift çekim yapmadan aynı fatura üzerinde
+                        uzlaştırır; kurcalamayı (409), sahte{" "}
+                        <span className={s.mono}>paid:true</span> kanıtını (403) ve sözleşme
+                        sınırlarını reddeder.
+                      </>
+                    ) : (
+                      <>
+                        Reconciles dropped authorize calls on the exact same invoice without double
+                        charging, rejects tampering (409), forged{" "}
+                        <span className={s.mono}>paid:true</span> (403), and contract bounds.
+                      </>
+                    )}
                   </p>
                 </article>
               </div>
@@ -1338,33 +1710,39 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
         {isOnline && ledgerState && (
           <>
             {/* Live Ledger & Invariant Strip */}
-            <section className={s.sectionCard} aria-label="Live simulated mission accounting">
+            <section
+              className={s.sectionCard}
+              aria-label={t("Live simulated mission accounting", "Canlı simüle görev muhasebesi")}
+            >
               <div className={s.bandHeader}>
-                <h2 className={s.bandTitle}>1. Live Policy Ledger &amp; Invariant Check</h2>
+                <h2 className={s.bandTitle}>
+                  {t("1. Live Policy Ledger & Invariant Check", "1. Canlı Kural Defteri ve Muhasebe Dengesi")}
+                </h2>
                 <span className={`${s.badge} ${s.badgeInk} ${s.mono}`}>
-                  status: {ledgerState.status === 1 ? "ACTIVE" : "CLOSED"} · {ledgerState.sessionPersistence}
+                  {t("status:", "durum:")} {ledgerState.status === 1 ? t("ACTIVE", "ETKİN") : t("CLOSED", "KAPALI")} ·{" "}
+                  {ledgerState.sessionPersistence}
                   {serverSessionId ? ` · sess:${serverSessionId.slice(0, 8)}` : ""}
-                  {` · ${jobCount} ${jobCount === 1 ? "job" : "jobs"}`}
+                  {` · ${jobCount} ${t(jobCount === 1 ? "job" : "jobs", "iş")}`}
                 </span>
               </div>
 
               <div className={s.kpiGrid}>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Funded</div>
+                  <div className={s.kpiLabel}>{t("Funded", "Fonlanan")}</div>
                   <div className={`${s.kpiValue} ${s.mono}`}>
                     {formatStroopsSafe(ledgerState.fundedStroops, props.assetSymbol)}
                   </div>
-                  <div className={s.kpiSub}>Active Mission ceiling</div>
+                  <div className={s.kpiSub}>{t("Active Mission ceiling", "Etkin görev tavanı")}</div>
                 </div>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Spent (Simulated)</div>
+                  <div className={s.kpiLabel}>{t("Spent (Simulated)", "Harcanan (Simüle)")}</div>
                   <div className={`${s.kpiValue} ${s.mono} ${s.valOk}`}>
                     {formatStroopsSafe(ledgerState.spentStroops, props.assetSymbol)}
                   </div>
-                  <div className={s.kpiSub}>Settled checkout debits</div>
+                  <div className={s.kpiSub}>{t("Settled checkout debits", "Tamamlanan ödeme çekimleri")}</div>
                 </div>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Research Remaining</div>
+                  <div className={s.kpiLabel}>{t("Research Remaining", "Araştırma Kalan")}</div>
                   <div
                     className={`${s.kpiValue} ${s.mono} ${
                       researchGrant?.revoked || !researchGrant?.pairApproved ? s.valBrake : ""
@@ -1374,32 +1752,32 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   </div>
                   <div className={s.kpiSub}>
                     {researchGrant?.revoked
-                      ? "REVOKED (#10)"
+                      ? t("REVOKED (#10)", "İPTAL EDİLDİ (#10)")
                       : !researchGrant?.pairApproved
-                        ? "PAIR PAUSED (#21)"
-                        : `max/tx ${formatStroopsSafe(researchGrant?.maxPerPaymentStroops, props.assetSymbol)}`}
+                        ? t("PAIR PAUSED (#21)", "ÇİFT DURAKLATILDI (#21)")
+                        : `${t("max/tx", "maks./işlem")} ${formatStroopsSafe(researchGrant?.maxPerPaymentStroops, props.assetSymbol)}`}
                   </div>
                 </div>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Active Allocated</div>
+                  <div className={s.kpiLabel}>{t("Active Allocated", "Etkin Ayrılan")}</div>
                   <div className={`${s.kpiValue} ${s.mono}`}>
                     {formatStroopsSafe(ledgerState.activeAllocatedStroops, props.assetSymbol)}
                   </div>
-                  <div className={s.kpiSub}>Research + Vision grants</div>
+                  <div className={s.kpiSub}>{t("Research + Vision grants", "Araştırma + Görsel tahsisleri")}</div>
                 </div>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Unlocked Reserve</div>
+                  <div className={s.kpiLabel}>{t("Unlocked Reserve", "Kilidi Açılmış Rezerv")}</div>
                   <div className={`${s.kpiValue} ${s.mono}`}>
                     {formatStroopsSafe(ledgerState.unlockedStroops, props.assetSymbol)}
                   </div>
-                  <div className={s.kpiSub}>Unallocated vault pool</div>
+                  <div className={s.kpiSub}>{t("Unallocated vault pool", "Ayrılmamış kasa havuzu")}</div>
                 </div>
                 <div className={s.kpiCard}>
-                  <div className={s.kpiLabel}>Paid Invoices</div>
+                  <div className={s.kpiLabel}>{t("Paid Invoices", "Ödenen Faturalar")}</div>
                   <div className={`${s.kpiValue} ${s.mono}`}>
                     {ledgerState.paidInvoices.length}
                   </div>
-                  <div className={s.kpiSub}>Replay-protected IDs</div>
+                  <div className={s.kpiSub}>{t("Replay-protected IDs", "Tekrar korumalı kimlikler")}</div>
                 </div>
               </div>
 
@@ -1408,8 +1786,11 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   className={`${s.badge} ${ledgerState.invariantOk ? s.badgeOk : s.badgeBrake}`}
                 >
                   {ledgerState.invariantOk
-                    ? "PASS · INTEGER STROOP INVARIANT HOLDS"
-                    : "FAIL · ACCOUNTING MISMATCH"}
+                    ? t(
+                        "PASS · INTEGER STROOP INVARIANT HOLDS",
+                        "GEÇTİ · TAM SAYI STROOP MUHASEBE DENGESİ SAĞLANDI",
+                      )
+                    : t("FAIL · ACCOUNTING MISMATCH", "HATA · MUHASEBE UYUŞMAZLIĞI")}
                 </span>
                 <span className={s.mono}>
                   funded ({ledgerState.invariant.fundedStroops}) == spent + unlocked + activeAllocated + refunded (
@@ -1423,20 +1804,39 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               <section
                 className={s.recoveryCard}
                 role="alert"
-                aria-label="Ambiguous payment recovery"
+                aria-label={t("Ambiguous payment recovery", "Belirsiz ödeme kurtarma")}
               >
                 <div className={s.bandHeader}>
                   <h2 className={s.recoveryTitle}>
-                    Ambiguous Authorize Outcome — Same-Invoice Recovery Active
+                    {t(
+                      "Ambiguous Authorize Outcome — Same-Invoice Recovery Active",
+                      "Belirsiz Yetkilendirme Sonucu — Aynı Fatura Kurtarma Etkin",
+                    )}
                   </h2>
-                  <span className={`${s.badge} ${s.badgeBrake}`}>Never Mints New Invoice</span>
+                  <span className={`${s.badge} ${s.badgeBrake}`}>
+                    {t("Never Mints New Invoice", "Asla Yeni Fatura Kesmez")}
+                  </span>
                 </div>
                 <p className={s.recoveryMeta}>
-                  Authorize outcome for <span className={s.mono}>{recoveryRecord.job.jobId}</span>{" "}
-                  (invoice <span className={s.mono}>{recoveryRecord.job.invoiceId}</span> ·{" "}
-                  {formatStroopsSafe(recoveryRecord.job.amountStroops, props.assetSymbol)}) is
-                  uncertain after HTTP drop or interruption. Reconcile directly against the server or
-                  retry the exact same invoice:
+                  {lang === "tr" ? (
+                    <>
+                      HTTP kesintisi veya bağlantı kopması sonrası{" "}
+                      <span className={s.mono}>{recoveryRecord.job.jobId}</span> (fatura{" "}
+                      <span className={s.mono}>{recoveryRecord.job.invoiceId}</span> ·{" "}
+                      {formatStroopsSafe(recoveryRecord.job.amountStroops, props.assetSymbol)}) için
+                      yetkilendirme sonucu belirsiz. Doğrudan sunucuyla uzlaştırın veya tam olarak
+                      aynı faturayı yeniden deneyin:
+                    </>
+                  ) : (
+                    <>
+                      Authorize outcome for{" "}
+                      <span className={s.mono}>{recoveryRecord.job.jobId}</span> (invoice{" "}
+                      <span className={s.mono}>{recoveryRecord.job.invoiceId}</span> ·{" "}
+                      {formatStroopsSafe(recoveryRecord.job.amountStroops, props.assetSymbol)}) is
+                      uncertain after HTTP drop or interruption. Reconcile directly against the
+                      server or retry the exact same invoice:
+                    </>
+                  )}
                 </p>
                 <div className={s.btnRow}>
                   <button
@@ -1445,7 +1845,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                     disabled={busy}
                     onClick={() => void handleReconcileAmbiguous()}
                   >
-                    Reconcile / Retry Same Invoice ({recoveryRecord.job.jobId})
+                    {t(
+                      `Reconcile / Retry Same Invoice (${recoveryRecord.job.jobId})`,
+                      `Aynı Faturayı Uzlaştır / Yeniden Dene (${recoveryRecord.job.jobId})`,
+                    )}
                   </button>
                 </div>
               </section>
@@ -1472,18 +1875,28 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
             )}
 
             {/* Main 2-column Interactive Flow */}
-            <section className={s.mainGrid} aria-label="Checkout quote, authorize, and SVG artifact">
+            <section
+              className={s.mainGrid}
+              aria-label={t(
+                "Checkout quote, authorize, and SVG artifact",
+                "Ödeme isteği, yetkilendirme ve SVG çıktısı",
+              )}
+            >
               {/* Left: Quote + Authorize */}
               <div className={s.panelCard}>
                 <div className={s.bandHeader}>
-                  <h2 className={s.bandTitle}>2. Quote (402) &amp; Policy Authorize</h2>
-                  <span className={`${s.badge} ${s.badgeWarn}`}>x402Compliant: false</span>
+                  <h2 className={s.bandTitle}>
+                    {t("2. Quote (402) & Policy Authorize", "2. Ödeme İsteği (402) ve Kural Yetkilendirme")}
+                  </h2>
+                  <span className={`${s.badge} ${s.badgeWarn}`}>
+                    {t("Simulated HTTP 402 · Not x402", "Simüle HTTP 402 · x402 Değil")}
+                  </span>
                 </div>
 
                 <div className={s.formGrid}>
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="checkout-dataset">
-                      Chart Dataset ID
+                      {t("Chart Dataset ID", "Grafik Veri Seti Kimliği")}
                     </label>
                     <select
                       id="checkout-dataset"
@@ -1494,7 +1907,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                     >
                       {datasets.map((ds) => (
                         <option key={ds.id} value={ds.id}>
-                          {ds.id} — {ds.title}
+                          {ds.id} — {localizeDatasetTitle(ds, lang)}
                         </option>
                       ))}
                     </select>
@@ -1502,7 +1915,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="checkout-amount">
-                      Amount (Integer Stroops, 7 decimals)
+                      {t("Amount (Integer Stroops, 7 decimals)", "Tutar (Tam Sayı Stroop, 7 ondalık)")}
                     </label>
                     <input
                       id="checkout-amount"
@@ -1515,13 +1928,13 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       aria-describedby="checkout-amount-hint"
                     />
                     <span id="checkout-amount-hint" className={s.fieldHint}>
-                      {previewAmountLabel(amountStroopsInput, props.assetSymbol)}
+                      {previewAmountLabel(amountStroopsInput, props.assetSymbol, lang)}
                     </span>
                   </div>
 
                   <div className={`${s.field} ${s.fieldFull}`}>
                     <label className={s.fieldLabel} htmlFor="checkout-vendor">
-                      Target Vendor Address
+                      {t("Target Vendor Address", "Hedef Tedarikçi Adresi")}
                     </label>
                     <select
                       id="checkout-vendor"
@@ -1531,11 +1944,13 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       onChange={(e) => { invalidateUnpaidQuote(); setSelectedVendor(e.target.value); }}
                     >
                       <option value={props.actors.vendor_research.address}>
-                        {props.actors.vendor_research.alias} (Authorized for Research ·{" "}
+                        {props.actors.vendor_research.alias} (
+                        {t("Authorized for Research", "Araştırma için Onaylı")} ·{" "}
                         {shortAddress(props.actors.vendor_research.address)})
                       </option>
                       <option value={props.actors.vendor_vision.address}>
-                        {props.actors.vendor_vision.alias} (Unauthorized for Research → #13 ·{" "}
+                        {props.actors.vendor_vision.alias} (
+                        {t("Unauthorized for Research → #13", "Araştırma için Onaysız → #13")} ·{" "}
                         {shortAddress(props.actors.vendor_vision.address)})
                       </option>
                     </select>
@@ -1544,9 +1959,21 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
                 {activeQuote && !quoteMatchesForm && !isCurrentQuoteAlreadySettled && (
                   <div className={s.staleNote} role="status">
-                    Form inputs changed since quote <span className={s.mono}>{activeQuote.jobId}</span>{" "}
-                    ({formatStroopsSafe(activeQuote.amountStroops, props.assetSymbol)}). Request a
-                    fresh 402 quote before authorizing.
+                    {lang === "tr" ? (
+                      <>
+                        <span className={s.mono}>{activeQuote.jobId}</span> teklifinden (
+                        {formatStroopsSafe(activeQuote.amountStroops, props.assetSymbol)}) sonra
+                        form değerleri değişti. Yetkilendirmeden önce yeni bir 402 ödeme isteği
+                        alın.
+                      </>
+                    ) : (
+                      <>
+                        Form inputs changed since quote{" "}
+                        <span className={s.mono}>{activeQuote.jobId}</span> (
+                        {formatStroopsSafe(activeQuote.amountStroops, props.assetSymbol)}). Request
+                        a fresh 402 quote before authorizing.
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1557,7 +1984,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                     disabled={busy || recoveryRecord?.phase === "ambiguous"}
                     onClick={() => void handleRequestQuote()}
                   >
-                    Request Chart Job (POST /api/jobs/chart)
+                    {t(
+                      "Request Chart Job (POST /api/jobs/chart)",
+                      "Grafik İşi İste (POST /api/jobs/chart)",
+                    )}
                   </button>
                   <button
                     type="button"
@@ -1565,14 +1995,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                     disabled={busy || !canAuthorizeCurrent}
                     onClick={() => void handleAuthorizeCurrent()}
                   >
-                    Authorize &amp; Settle (POST /authorize)
+                    {t("Authorize & Settle (POST /authorize)", "Yetkilendir ve Öde (POST /authorize)")}
                   </button>
                 </div>
 
                 {activeQuote && (
                   <div className={s.detailBox}>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>Current Quote</span>
+                      <span className={s.kvKey}>{t("Current Quote", "Mevcut Ödeme İsteği")}</span>
                       <span
                         className={`${s.badge} ${
                           isCurrentQuoteAlreadySettled
@@ -1583,10 +2013,10 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                         }`}
                       >
                         {isCurrentQuoteAlreadySettled
-                          ? "HTTP 200 SETTLED"
+                          ? t("HTTP 200 SETTLED", "HTTP 200 TAMAMLANDI")
                           : !quoteMatchesForm
-                            ? "STALE QUOTE (FORM CHANGED)"
-                            : "HTTP 402 PAYMENT REQUIRED"}
+                            ? t("STALE QUOTE (FORM CHANGED)", "ESKİ TEKLİF (FORM DEĞİŞTİ)")
+                            : t("HTTP 402 PAYMENT REQUIRED", "HTTP 402 ÖDEME GEREKLİ")}
                       </span>
                     </div>
                     <div className={s.kvRow}>
@@ -1604,7 +2034,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       </span>
                     </div>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>vendor</span>
+                      <span className={s.kvKey}>{t("vendor", "tedarikçi")}</span>
                       <span className={`${s.kvVal} ${s.mono}`}>
                         {activeQuote.vendorAlias} ({shortAddress(activeQuote.vendorAddress)})
                       </span>
@@ -1619,13 +2049,13 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 {activeReceipt && (
                   <div className={s.detailBox}>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>Settlement Receipt</span>
+                      <span className={s.kvKey}>{t("Settlement Receipt", "Ödeme Makbuzu")}</span>
                       <span className={`${s.badge} ${s.badgeOk}`}>
                         {activeReceipt.receiptId}
                       </span>
                     </div>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>Delivery Status</span>
+                      <span className={s.kvKey}>{t("Delivery Status", "Teslimat Durumu")}</span>
                       <span
                         className={`${s.badge} ${
                           artifactDeliveryStatus === "delivered"
@@ -1636,20 +2066,20 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                         }`}
                       >
                         {artifactDeliveryStatus === "delivered"
-                          ? "PAID & ARTIFACT DELIVERED"
+                          ? t("PAID & ARTIFACT DELIVERED", "ÖDENDİ VE ÇIKTI TESLİM EDİLDİ")
                           : artifactDeliveryStatus === "failed"
-                            ? "PAID — ARTIFACT DELIVERY FAILED"
-                            : "PAID — FETCHING ARTIFACT"}
+                            ? t("PAID — ARTIFACT DELIVERY FAILED", "ÖDENDİ — ÇIKTI TESLİMATI BAŞARISIZ")
+                            : t("PAID — FETCHING ARTIFACT", "ÖDENDİ — ÇIKTI ALINIYOR")}
                       </span>
                     </div>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>Policy Layer</span>
+                      <span className={s.kvKey}>{t("Policy Layer", "Politika Katmanı")}</span>
                       <span className={`${s.kvVal} ${s.mono}`}>
                         {activeReceipt.verificationLayer} · {activeReceipt.settlementMode}
                       </span>
                     </div>
                     <div className={s.kvRow}>
-                      <span className={s.kvKey}>Settled UTC</span>
+                      <span className={s.kvKey}>{t("Settled UTC", "Tamamlanma (UTC)")}</span>
                       <span className={`${s.kvVal} ${s.mono}`}>{activeReceipt.settledAtUtc}</span>
                     </div>
                   </div>
@@ -1659,7 +2089,9 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
               {/* Right: Live SVG Preview + Download */}
               <div className={s.panelCard}>
                 <div className={s.bandHeader}>
-                  <h2 className={s.bandTitle}>3. Live SVG Artifact Preview</h2>
+                  <h2 className={s.bandTitle}>
+                    {t("3. Live SVG Artifact Preview", "3. Canlı SVG Çıktı Önizlemesi")}
+                  </h2>
                   <div className={s.btnRow}>
                     <button
                       type="button"
@@ -1667,7 +2099,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                       disabled={!artifactBlobUrl || !activeReceipt}
                       onClick={handleDownloadSvg}
                     >
-                      Download SVG
+                      {t("Download SVG", "SVG İndir")}
                     </button>
                     {activeReceipt && artifactDeliveryStatus === "delivered" && (
                       <a
@@ -1677,7 +2109,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                         target="_blank"
                         rel="noreferrer"
                       >
-                        Open Raw SVG ↗
+                        {t("Open Raw SVG ↗", "Ham SVG Aç ↗")}
                       </a>
                     )}
                   </div>
@@ -1686,14 +2118,31 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                 {activeReceipt && artifactDeliveryStatus === "failed" ? (
                   <div className={s.artifactFailBox} role="alert">
                     <div>
-                      <strong>Payment Settled (paid ≠ delivered) — SVG Fetch Failed</strong>
+                      <strong>
+                        {t(
+                          "Payment Settled (paid ≠ delivered) — SVG Fetch Failed",
+                          "Ödeme Tamamlandı (ödendi ≠ teslim edildi) — SVG İndirilemedi",
+                        )}
+                      </strong>
                     </div>
                     <div>
-                      Job <span className={s.mono}>{activeReceipt.jobId}</span> settled on ledger (
-                      {activeReceipt.amountFormatted} {props.assetSymbol}), but{" "}
-                      <span className={s.mono}>/artifact.svg</span> failed (
-                      {artifactError ?? "network error"}). Retry artifact download directly without
-                      re-authorizing:
+                      {lang === "tr" ? (
+                        <>
+                          <span className={s.mono}>{activeReceipt.jobId}</span> işi defterde
+                          tamamlandı ({activeReceipt.amountFormatted} {props.assetSymbol}), ancak{" "}
+                          <span className={s.mono}>/artifact.svg</span> başarısız oldu (
+                          {artifactError ?? "ağ hatası"}). Yeniden yetkilendirme yapmadan çıktıyı
+                          doğrudan tekrar indirin:
+                        </>
+                      ) : (
+                        <>
+                          Job <span className={s.mono}>{activeReceipt.jobId}</span> settled on
+                          ledger ({activeReceipt.amountFormatted} {props.assetSymbol}), but{" "}
+                          <span className={s.mono}>/artifact.svg</span> failed (
+                          {artifactError ?? "network error"}). Retry artifact download directly
+                          without re-authorizing:
+                        </>
+                      )}
                     </div>
                     <div className={s.btnRow}>
                       <button
@@ -1702,7 +2151,7 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                         disabled={busy}
                         onClick={() => void handleRetrySvgDownload()}
                       >
-                        Retry SVG Download (0 Debit)
+                        {t("Retry SVG Download (0 Debit)", "SVG İndirmeyi Yeniden Dene (0 Çekim)")}
                       </button>
                     </div>
                   </div>
@@ -1715,22 +2164,48 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                         if (activeBlobUrlRef.current !== artifactBlobUrl) return;
                         revokeArtifactUrl();
                         setArtifactDeliveryStatus("failed");
-                        setArtifactError("The browser could not display this SVG.");
-                        setStatusMessage({ tone: "brake", text: "Paid. Retry SVG Download (0 debit)." });
+                        setArtifactError(
+                          t(
+                            "The browser could not display this SVG.",
+                            "Tarayıcı bu SVG çıktısını görüntüleyemedi.",
+                          ),
+                        );
+                        setStatusMessage({
+                          tone: "brake",
+                          text: t(
+                            "Paid. Retry SVG Download (0 debit).",
+                            "Ödendi. SVG İndirmeyi Yeniden Dene (0 çekim).",
+                          ),
+                        });
                         if (activeQuote && serverSessionId) {
                           const failed = markRecordSettled(serverSessionId, activeQuote, activeReceipt, false);
                           setRecoveryRecord(failed);
                           writeRecoveryToStorage(failed);
                         }
                       }}
-                      alt={`Rendered ${activeReceipt.datasetId} chart artifact for job ${activeReceipt.jobId}`}
+                      alt={t(
+                        `Rendered ${activeReceipt.datasetId} chart artifact for job ${activeReceipt.jobId}`,
+                        `${activeReceipt.jobId} işi için üretilen ${activeReceipt.datasetId} grafik çıktısı`,
+                      )}
                     />
                     <figcaption className={s.svgCaption}>
-                      Served from{" "}
-                      <span className={s.mono}>
-                        /api/jobs/{activeReceipt.jobId}/artifact.svg
-                      </span>{" "}
-                      after two-phase policy authorization.{" "}
+                      {lang === "tr" ? (
+                        <>
+                          İki aşamalı politika yetkilendirmesi sonrası{" "}
+                          <span className={s.mono}>
+                            /api/jobs/{activeReceipt.jobId}/artifact.svg
+                          </span>{" "}
+                          adresinden sunuldu.{" "}
+                        </>
+                      ) : (
+                        <>
+                          Served from{" "}
+                          <span className={s.mono}>
+                            /api/jobs/{activeReceipt.jobId}/artifact.svg
+                          </span>{" "}
+                          after two-phase policy authorization.{" "}
+                        </>
+                      )}
                       {artifactHeadersInfo ? (
                         <span className={s.mono}>{artifactHeadersInfo}</span>
                       ) : null}
@@ -1738,19 +2213,44 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   </figure>
                 ) : (
                   <div className={s.emptyBox}>
-                    Request a 402 chart quote and authorize it via the policy engine to render and
-                    fetch the live <span className={s.mono}>image/svg+xml</span> artifact.
-                    Unauthorized jobs return HTTP 402 on <span className={s.mono}>artifact.svg</span>.
+                    {lang === "tr" ? (
+                      <>
+                        Canlı <span className={s.mono}>image/svg+xml</span> çıktısını üretip almak
+                        için bir 402 grafik ödeme isteği oluşturun ve politika motoruyla
+                        yetkilendirin. Yetkisiz işler <span className={s.mono}>artifact.svg</span>{" "}
+                        için HTTP 402 döndürür.
+                      </>
+                    ) : (
+                      <>
+                        Request a 402 chart quote and authorize it via the policy engine to render
+                        and fetch the live <span className={s.mono}>image/svg+xml</span> artifact.
+                        Unauthorized jobs return HTTP 402 on{" "}
+                        <span className={s.mono}>artifact.svg</span>.
+                      </>
+                    )}
                   </div>
                 )}
               </div>
             </section>
 
             {/* Probe Deck */}
-            <section className={s.sectionCard} aria-label="Idempotency and security probes">
+            <section
+              className={s.sectionCard}
+              aria-label={t("Idempotency and security probes", "Mükerrer işlem koruması ve güvenlik yoklamaları")}
+            >
               <div className={s.bandHeader}>
-                <h2 className={s.bandTitle}>4. Idempotency, Tamper &amp; Policy Rejection Probes</h2>
-                <span className={s.bandMeta}>Replay &amp; 409 probes require an existing job (0 silent setup debits)</span>
+                <h2 className={s.bandTitle}>
+                  {t(
+                    "4. Idempotency, Tamper & Policy Rejection Probes",
+                    "4. Mükerrer İşlem Koruması, Kurcalama ve Kural Reddi Yoklamaları",
+                  )}
+                </h2>
+                <span className={s.bandMeta}>
+                  {t(
+                    "Replay & 409 probes require an existing job (0 silent setup debits)",
+                    "Tekrar ve 409 yoklamaları mevcut bir iş gerektirir (0 sessiz hazırlık çekimi)",
+                  )}
+                </span>
               </div>
 
               <div className={s.probeGrid}>
@@ -1760,11 +2260,19 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy}
                   onClick={() => void handleIdempotentRetry()}
                 >
-                  <span className={s.probeTitle}>Idempotent Retry (200 Replay)</span>
+                  <span className={s.probeTitle}>
+                    {t("Idempotent Retry (200 Replay)", "Mükerrer İşlem Tekrarı (200 Yanıtı)")}
+                  </span>
                   <span className={s.probeSub}>
                     {retryPrecheck.allowed
-                      ? `Re-submits existing job ${retryPrecheck.targetQuote.jobId} (invoice ${retryPrecheck.targetQuote.invoiceId.slice(0, 8)}...); 0 extra debit.`
-                      : "Precondition: authorize a job first (or reconcile an ambiguous drop). Never mints a new invoice."}
+                      ? t(
+                          `Re-submits existing job ${retryPrecheck.targetQuote.jobId} (invoice ${retryPrecheck.targetQuote.invoiceId.slice(0, 8)}...); 0 extra debit.`,
+                          `Mevcut ${retryPrecheck.targetQuote.jobId} işini (fatura ${retryPrecheck.targetQuote.invoiceId.slice(0, 8)}...) yeniden gönderir; 0 ek çekim.`,
+                        )
+                      : t(
+                          "Precondition: authorize a job first (or reconcile an ambiguous drop). Never mints a new invoice.",
+                          "Ön koşul: önce bir işi yetkilendirin (veya belirsiz bir kesintiyi uzlaştırın). Asla yeni fatura kesmez.",
+                        )}
                   </span>
                 </button>
 
@@ -1774,11 +2282,19 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy}
                   onClick={() => void handleTamperedConflict()}
                 >
-                  <span className={s.probeTitle}>Tampered Payload (409 Conflict)</span>
+                  <span className={s.probeTitle}>
+                    {t("Tampered Payload (409 Conflict)", "Kurcalanmış İstek (409 Çakışma)")}
+                  </span>
                   <span className={s.probeSub}>
                     {tamperPrecheck.allowed
-                      ? `Alters datasetId on settled job ${tamperPrecheck.targetQuote.jobId}; rejected HTTP 409 with 0 extra debit.`
-                      : "Precondition: settle a job first. Never auto-spends 0.12 USDC on a clean session."}
+                      ? t(
+                          `Alters datasetId on settled job ${tamperPrecheck.targetQuote.jobId}; rejected HTTP 409 with 0 extra debit.`,
+                          `Tamamlanmış ${tamperPrecheck.targetQuote.jobId} işinde datasetId değiştirir; 0 ek çekimle HTTP 409 reddi alır.`,
+                        )
+                      : t(
+                          "Precondition: settle a job first. Never auto-spends 0.12 USDC on a clean session.",
+                          "Ön koşul: önce bir işi tamamlayın. Temiz oturumda asla otomatik 0.12 USDC harcamaz.",
+                        )}
                   </span>
                 </button>
 
@@ -1788,9 +2304,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy}
                   onClick={() => void handleForgedPaidProbe()}
                 >
-                  <span className={s.probeTitle}>Forged paid:true Proof (403)</span>
+                  <span className={s.probeTitle}>
+                    {t("Forged paid:true Proof (403)", "Sahte paid:true Kanıtı (403)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Sends paid:true, receipt, approvalToken &amp; bypassPolicy:true; rejected HTTP 403.
+                    {t(
+                      "Sends paid:true, receipt, approvalToken & bypassPolicy:true; rejected HTTP 403.",
+                      "paid:true, makbuz, approvalToken ve bypassPolicy:true gönderir; HTTP 403 ile reddedilir.",
+                    )}
                   </span>
                 </button>
 
@@ -1800,9 +2321,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy || recoveryRecord?.phase === "ambiguous"}
                   onClick={() => void handleNegativePolicyProbe("over_max")}
                 >
-                  <span className={s.probeTitle}>Over Max/Tx 0.25 USDC (#14)</span>
+                  <span className={s.probeTitle}>
+                    {t("Over Max/Tx 0.25 USDC (#14)", "Tek İşlem Limiti Aşımı 0.25 USDC (#14)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Attempts 2,500,000 stroops against 2,000,000 max/tx ceiling; zero debit.
+                    {t(
+                      "Attempts 2,500,000 stroops against 2,000,000 max/tx ceiling; zero debit.",
+                      "2.000.000 maks./işlem tavanına karşı 2.500.000 stroop dener; sıfır çekim.",
+                    )}
                   </span>
                 </button>
 
@@ -1812,9 +2338,17 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy || recoveryRecord?.phase === "ambiguous"}
                   onClick={() => void handleNegativePolicyProbe("over_cap")}
                 >
-                  <span className={s.probeTitle}>Over Grant Remaining (#15 · Setup Debits)</span>
+                  <span className={s.probeTitle}>
+                    {t(
+                      "Over Grant Remaining (#15 · Setup Debits)",
+                      "Kalan Tahsis Aşımı (#15 · Hazırlık Çekimleri)",
+                    )}
+                  </span>
                   <span className={s.probeSub}>
-                    Prep spends part of the Research cap (up to 0.32 USDC) via real setup steps, then attempts 0.12 USDC -&gt; #15.
+                    {t(
+                      "Prep spends part of the Research cap (up to 0.32 USDC) via real setup steps, then attempts 0.12 USDC -> #15.",
+                      "Hazırlık adımlarıyla Araştırma limitinin bir kısmını (en çok 0.32 USDC) harcar, sonra 0.12 USDC dener -> #15.",
+                    )}
                   </span>
                 </button>
 
@@ -1824,9 +2358,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy || recoveryRecord?.phase === "ambiguous"}
                   onClick={() => void handleNegativePolicyProbe("bad_vendor")}
                 >
-                  <span className={s.probeTitle}>Unauthorized Vendor (#13)</span>
+                  <span className={s.probeTitle}>
+                    {t("Unauthorized Vendor (#13)", "Yetkisiz Tedarikçi (#13)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Attempts Research payment to Vision Vendor; rejected with #13 InvalidVendor.
+                    {t(
+                      "Attempts Research payment to Vision Vendor; rejected with #13 InvalidVendor.",
+                      "Görsel Tedarikçisine Araştırma ödemesi dener; #13 InvalidVendor ile reddedilir.",
+                    )}
                   </span>
                 </button>
 
@@ -1836,9 +2375,14 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   disabled={busy || recoveryRecord?.phase === "ambiguous"}
                   onClick={() => void handleNegativePolicyProbe("wrong_actor")}
                 >
-                  <span className={s.probeTitle}>Wrong Signer (LOCAL_WRONG_ACTOR)</span>
+                  <span className={s.probeTitle}>
+                    {t("Wrong Signer (LOCAL_WRONG_ACTOR)", "Yanlış İmzalayan (LOCAL_WRONG_ACTOR)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Manager attempts Research Worker pay; blocked before debit.
+                    {t(
+                      "Manager attempts Research Worker pay; blocked before debit.",
+                      "Yönetici, Araştırma Ajanı adına ödeme dener; çekimden önce engellenir.",
+                    )}
                   </span>
                 </button>
 
@@ -1847,12 +2391,20 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   className={`${s.probeCardBtn} ${s.probeWarn}`}
                   disabled={busy}
                   onClick={() =>
-                    void handlePolicyControl("/api/policy/revoke-pair", "Owner Revoke Pair (#21)")
+                    void handlePolicyControl(
+                      "/api/policy/revoke-pair",
+                      t("Owner Revoke Pair (#21)", "Şirket Sahibi Çifti Duraklat (#21)"),
+                    )
                   }
                 >
-                  <span className={s.probeTitle}>Owner Revoke Pair (#21)</span>
+                  <span className={s.probeTitle}>
+                    {t("Owner Revoke Pair (#21)", "Şirket Sahibi Çifti Duraklat (#21)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Reversibly pauses (research, vendor_research); subsequent payments fail #21.
+                    {t(
+                      "Reversibly pauses (research, vendor_research); subsequent payments fail #21.",
+                      "(research, vendor_research) çiftini geri alınabilir şekilde duraklatır; sonraki ödemeler #21 ile reddedilir.",
+                    )}
                   </span>
                 </button>
 
@@ -1861,28 +2413,46 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                   className={`${s.probeCardBtn} ${s.probeBrake}`}
                   disabled={busy}
                   onClick={() =>
-                    void handlePolicyControl("/api/policy/revoke-grant", "Owner Revoke Grant (#10)")
+                    void handlePolicyControl(
+                      "/api/policy/revoke-grant",
+                      t("Owner Revoke Grant (#10)", "Şirket Sahibi Tahsisi İptal Et (#10)"),
+                    )
                   }
                 >
-                  <span className={s.probeTitle}>Owner Revoke Grant (#10)</span>
+                  <span className={s.probeTitle}>
+                    {t("Owner Revoke Grant (#10)", "Şirket Sahibi Tahsisi İptal Et (#10)")}
+                  </span>
                   <span className={s.probeSub}>
-                    Permanently cancels Research grant and returns unspent cap to unlocked reserve.
+                    {t(
+                      "Permanently cancels Research grant and returns unspent cap to unlocked reserve.",
+                      "Araştırma tahsisini kalıcı olarak iptal eder ve harcanmamış limiti kilidi açılmış rezerve döndürür.",
+                    )}
                   </span>
                 </button>
               </div>
             </section>
 
             {/* Bottom Split: HTTP Event Log + Latest JSON Inspector */}
-            <section className={s.mainGrid} aria-label="HTTP request log and JSON response">
+            <section
+              className={s.mainGrid}
+              aria-label={t("HTTP request log and JSON response", "HTTP istek günlüğü ve JSON yanıtı")}
+            >
               <div className={s.panelCard}>
                 <div className={s.bandHeader}>
-                  <h2 className={s.bandTitle}>5. Loopback HTTP Audit Log ({httpLogs.length})</h2>
-                  <span className={s.bandMeta}>Newest first</span>
+                  <h2 className={s.bandTitle}>
+                    {t(
+                      `5. Loopback HTTP Audit Log (${httpLogs.length})`,
+                      `5. Yerel HTTP Denetim Günlüğü (${httpLogs.length})`,
+                    )}
+                  </h2>
+                  <span className={s.bandMeta}>{t("Newest first", "En yeni üstte")}</span>
                 </div>
                 {httpLogs.length === 0 ? (
                   <div className={s.emptyBox}>
-                    Trigger a quote, authorize, or negative probe to inspect live HTTP status codes
-                    and debit outcomes.
+                    {t(
+                      "Trigger a quote, authorize, or negative probe to inspect live HTTP status codes and debit outcomes.",
+                      "Canlı HTTP durum kodlarını ve çekim sonuçlarını incelemek için bir ödeme isteği, yetkilendirme veya negatif yoklama tetikleyin.",
+                    )}
                   </div>
                 ) : (
                   <div className={s.logList}>
@@ -1901,11 +2471,13 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
                             {item.method} {item.status}
                           </span>
                           <span className={s.mono}>
-                            {item.debited === null ? "DEBIT UNKNOWN" : item.debited
-                              ? "DEBITED"
-                              : item.idempotentReplay
-                                ? "REPLAY (0 DEBIT)"
-                                : "0 DEBIT"}
+                            {item.debited === null
+                              ? t("DEBIT UNKNOWN", "ÇEKİM BELİRSİZ")
+                              : item.debited
+                                ? t("DEBITED", "ÇEKİLDİ")
+                                : item.idempotentReplay
+                                  ? t("REPLAY (0 DEBIT)", "TEKRAR (0 ÇEKİM)")
+                                  : t("0 DEBIT", "0 ÇEKİM")}
                             {" · "}
                             {item.atUtc}
                           </span>
@@ -1920,10 +2492,15 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
               <div className={s.panelCard}>
                 <div className={s.bandHeader}>
-                  <h2 className={s.bandTitle}>6. Latest Loopback JSON Payload</h2>
+                  <h2 className={s.bandTitle}>
+                    {t("6. Latest Loopback JSON Payload", "6. Son Yerel JSON Yanıtı")}
+                  </h2>
                   <span className={s.bandMeta}>127.0.0.1:4021</span>
                 </div>
-                <pre className={`${s.jsonPre} ${s.mono}`} aria-label="Latest JSON response">
+                <pre
+                  className={`${s.jsonPre} ${s.mono}`}
+                  aria-label={t("Latest JSON response", "Son JSON yanıtı")}
+                >
                   {rawResponsePreview ||
                     JSON.stringify(
                       {
@@ -1946,12 +2523,23 @@ export default function AgentCheckoutDemo(props: AgentCheckoutDemoProps) {
 
       <footer className={s.footer}>
         <div>
-          <strong>Loopback Simulation Only:</strong> Browser connects only to{" "}
-          <span className={s.mono}>{LOOPBACK_BASE_URL}</span>. Zero private keys, zero Testnet/Mainnet
-          writes, and zero standard x402 claims.
+          {lang === "tr" ? (
+            <>
+              <strong>Yalnızca Yerel Simülasyon:</strong> Tarayıcı yalnızca{" "}
+              <span className={s.mono}>{LOOPBACK_BASE_URL}</span> adresine bağlanır. Özel anahtar
+              yok, Testnet/Mainnet yazımı yok ve standart x402 iddiası yoktur.
+            </>
+          ) : (
+            <>
+              <strong>Loopback Simulation Only:</strong> Browser connects only to{" "}
+              <span className={s.mono}>{LOOPBACK_BASE_URL}</span>. Zero private keys, zero
+              Testnet/Mainnet writes, and zero standard x402 claims.
+            </>
+          )}
         </div>
         <div className={s.mono}>
-          {props.assetSymbol} SAC {shortAddress(props.assetContractId)} · 7 decimals
+          {props.assetSymbol} SAC {shortAddress(props.assetContractId)} ·{" "}
+          {t("7 decimals", "7 ondalık")}
         </div>
       </footer>
     </>

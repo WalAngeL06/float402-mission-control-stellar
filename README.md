@@ -7,7 +7,7 @@
 | Quick Proof & Live Links | Details |
 | :--- | :--- |
 | **Public GitHub Repository** | [`WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) |
-| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) *(Currently serves the earlier R6 public snapshot; R8.2/R9.1 source is live on GitHub `main` and pending separate Owner Vercel deployment approval)* |
+| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) *(Earlier R6 public snapshot; R8.2/R9 remain local-only until Owner approval)* |
 | **Live Contract (Stellar Testnet v2)** | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
 | **Verified On-Chain WASM SHA-256** | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes) |
 | **Official Asset** | Official Testnet USDC SAC [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) (7 decimals, Testnet-only / **Mainnet NO-GO**) |
@@ -78,6 +78,23 @@ MissionVault v2 Contract (CCDEJY...TOBQ)
 - **Cumulative Grant Cap & Pair Cap:** `MAX_GRANTS = 32` is a **mission lifetime cumulative cap** (revoked or exhausted grant slots are **not** recycled); `MAX_APPROVED_PAIRS = 64` caps concurrently approved pairs.
 - **Invoice Replay Scope:** `DataKey::Invoice(BytesN<32>)` guarantees only on-chain uniqueness of the exact 32-byte `invoice_id` within a single `MissionVault` instance; it does not validate commercial invoices, off-chain payment delivery, or vendor honesty.
 - **Asset, Freeze/Clawback, TTL & Environment Boundaries:** Built exclusively for Official Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, 7 decimals); subject to Stellar asset issuer / trustline authorization, freeze, and clawback controls; `518_400`-ledger target Soroban persistent/instance TTL extension clamped to network `max_ttl()` (actual calendar duration depends on network TTL configuration, ledger cadence, and most recent extension call — ~30 days at ~5s/ledger is an estimate only, not a fixed guarantee; archived entries require `RestoreFootprintOp` or Protocol 23+ auto-restore rent bumps); **NO generic arbitrary-token security guarantee** and explicit **Mainnet NO-GO**.
+
+---
+
+## Unified Mission Control Panel (8 Routes — Basic/Advanced, `/learn`, EN/TR & Honest Mode Boundaries)
+
+All 8 routes share one unified `<MissionShell>` navigation bar (`web/src/lib/navigation.ts`, `web/src/components/mission-shell.tsx`) with an explicit per-route trust badge, a **Basic / Advanced** mode switch (`default: Basic` on first visit, persisted in `localStorage` + `?mode=`), a full **`EN / TR` bilingual switcher** (`default: EN`, persisted in `localStorage` + `?lang=`, preserving domain terms like `Stellar`, `Soroban`, `USDC`, `DeFi`, `AI`, `Testnet`, `Blend`, `DeFindex`, `Float402`, `MissionVault`, `CFO`, `OCR`, `Qwen`), mobile drawer (`375x812`), and print isolation for `/panel#cfo-receipt`. Live Soroban Testnet reads are strictly separated from browser-local and loopback simulators (**zero server private keys, zero signing, explicit Mainnet NO-GO**):
+
+| Route | Workspace | Group | Trust Mode Badge | Honest Execution & Network Boundary |
+| :--- | :--- | :--- | :--- | :--- |
+| `/` | **Overview** *(Basic Home / Advanced Hub)* | Hub | `Testnet Proof + Hub` | Default **Basic Mode** shows a jargon-free intro, 3 protection steps, and a local 7-decimal `bigint` **30-Second Safe Cash Check**; **Advanced Mode** reveals the verified MissionVault v2 proof (`1.00 / 0.30 / 0.70 USDC`, 11 confirmed Testnet txs) + unified 6-workspace matrix |
+| `/learn` | **Learn & Guide** | Learn | `Beginner Guide` | Plain-language EN/TR guide clarifying corporate treasury & AI payment safety (not a speculative `trading` exchange), 4-step money-safety diagram, filterable 8-concept glossary, and 6-workspace Advanced roadmap. Read-only, zero keys or transfers |
+| `/panel` | **Mission Control** | Operations | `Live Testnet Read-Only` | Live Soroban RPC read-only verification (`/api/mission/live`) + printable CFO Mission Receipt (`#cfo-receipt`). Zero keys or signing |
+| `/reconcile` | **Payment Review** | Operations | `Live RPC + Local AI` | Historical payment evidence + opt-in live Testnet RPC hash check (`/api/mission/payments`) + browser-local PDF/OCR & optional on-device AI |
+| `/treasury` | **Treasury & DeFi** | Operations | `Local Plan + Live Pool RPC` | Local 30-day 7-decimal `bigint` runway + R15 report import + optional loopback Ollama (`127.0.0.1:11434`) + live read-only Testnet Blend/DeFindex pool inspection & unsigned simulation (`Rejected during simulation`, `txHash: null`) |
+| `/sandbox` | **Policy Sandbox** | Simulation | `Local Simulation` | Browser-local `policy-engine.mjs` + side-by-side Policy Compare (`#policy-compare`) + unsigned Testnet manifest export |
+| `/checkout` | **Agent Checkout** | Simulation | `Local Simulation (402)` | Loopback-only (`127.0.0.1:4021`) HTTP 402 → SVG demo (`x402Compliant: false`), excluded from `/panel` CFO Receipt; hosted preview stays non-interactive |
+| `/rescue` | **Mission Rescue** | Simulation | `Local Simulation` | Deterministic 9-stage (`0.32 / 0.68`) vendor failover simulation, strictly isolated from the historical `1.00 / 0.30 / 0.70` Testnet proof |
 
 ---
 
@@ -205,7 +222,7 @@ Design, preflight, inspect live read-only Soroban state, and build **unsigned** 
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md)
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`docs/TREASURY.md`](docs/TREASURY.md)
 - [`docs/DEMO-SCENARIO.md`](docs/DEMO-SCENARIO.md) · [`docs/TESTNET-EVIDENCE.md`](docs/TESTNET-EVIDENCE.md) · [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md)
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) · [`docs/SUBMISSION-DRAFT.md`](docs/SUBMISSION-DRAFT.md)
 

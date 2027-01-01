@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { tx, type Lang } from "@/lib/i18n";
+import { useUiPreferences } from "@/lib/ui-preferences";
 import {
   formatStroopsToDecimal,
   parseDecimalToStroops,
@@ -60,6 +62,155 @@ interface CompareDraftState {
 function formatSignedDelta(stroops: bigint, assetSymbol: string): string {
   const prefix = stroops > 0n ? "+" : "";
   return `${prefix}${formatStroopsToDecimal(stroops)} ${assetSymbol}`;
+}
+
+function getLocalizedComparePreset(
+  preset: (typeof POLICY_COMPARE_PRESETS)[number],
+  lang: Lang,
+): { title: string; description: string } {
+  const { title, description } = preset;
+  if (lang !== "tr") {
+    return { title, description };
+  }
+  switch (preset.id) {
+    case "strict_vs_permissive_max_tx":
+      return {
+        title: "Sıkı İşlem Başına Limit 0.15 vs Esnek 0.30",
+        description:
+          "Aynı 0.40/0.30 tahsis üst limitleri; Kural A işlem başına limiti 0.15 USDC ile sınırlar, Kural B ise işlem başına 0.30 USDC'ye izin verir.",
+      };
+    case "revoked_vs_active_vision_pair":
+      return {
+        title: "İptal Edilen Görsel Çifti vs Aktif Çift",
+        description:
+          "Kural A, tahsis sonrasında (görsel, tedarikçi) izin listesi çiftini duraklatır (#21 PairNotApproved), Kural B ise her iki çifti aktif tutar.",
+      };
+    case "tight_vs_expanded_cap":
+      return {
+        title: "Dar Üst Limit 0.20 vs Geniş Üst Limit 0.40",
+        description:
+          "Aynı 0.20 işlem başına limit; Kural A Araştırma üst limitini 0.20 USDC'de tutar (ikinci ödemede #15 ExceedsGrantRemaining), Kural B ise 0.40 USDC tahsis eder.",
+      };
+    default:
+      return { title, description };
+  }
+}
+
+const PRESET_LABEL_TR: Record<string, string> = {
+  "Policy A · Strict Max/Tx 0.15": "Kural A · Sıkı İşlem Limiti 0.15",
+  "Policy B · Permissive Max/Tx 0.30": "Kural B · Esnek İşlem Limiti 0.30",
+  "Policy A · Vision Pair Revoked": "Kural A · Görsel Çifti İptal",
+  "Policy B · Both Pairs Active": "Kural B · Her İki Çift Aktif",
+  "Policy A · Tight Research Cap 0.20": "Kural A · Dar Araştırma Üst Limiti 0.20",
+  "Policy B · Expanded Research Cap 0.40": "Kural B · Geniş Araştırma Üst Limiti 0.40",
+};
+
+function localizePolicyLabel(label: string, lang: Lang): string {
+  if (lang !== "tr") return label;
+  const trimmed = label.trim();
+  if (PRESET_LABEL_TR[trimmed]) return PRESET_LABEL_TR[trimmed];
+  if (trimmed.endsWith(" (Mirror)")) {
+    const base = trimmed.slice(0, -" (Mirror)".length);
+    return `${PRESET_LABEL_TR[base] ?? base} (Kopya)`;
+  }
+  return label
+    .replace(/^Policy A\b/, "Kural A")
+    .replace(/^Policy B\b/, "Kural B");
+}
+
+function localizeWorkflowStepLabel(label: string, lang: Lang): string {
+  if (lang !== "tr") return label;
+  const researchPay = label.match(/^Research pays\s+(.+)$/i);
+  if (researchPay) return `Araştırma ${researchPay[1]} öder`;
+  const visionPay = label.match(/^Vision pays\s+(.+)$/i);
+  if (visionPay) return `Görsel ${visionPay[1]} öder`;
+  if (/^close mission$/i.test(label.trim())) return "Görevi kapat";
+  return label
+    .replace(/\bResearch\b/g, "Araştırma")
+    .replace(/\bVision\b/g, "Görsel")
+    .replace(/\bpays\b/gi, "öder")
+    .replace(/\bpay\b/gi, "ödeme");
+}
+
+function localizeActionName(action: string, lang: Lang): string {
+  if (lang !== "tr") return action;
+  switch (action) {
+    case "pay":
+      return "ödeme";
+    case "grant":
+      return "tahsis";
+    case "fund":
+      return "fonlama";
+    case "close":
+      return "kapanış";
+    case "approve_pair":
+      return "çift onayı";
+    case "revoke_pair":
+      return "çift iptali";
+    case "revoke":
+      return "iptal";
+    default:
+      return action;
+  }
+}
+
+function localizeCompareReason(
+  reason: string,
+  errorCode: string | null | undefined,
+  lang: Lang,
+): string {
+  if (lang !== "tr") return reason;
+  const code = errorCode ?? "";
+  if (code.includes("ExceedsMaxPerPayment") || /exceeds max per payment|max_per_payment/i.test(reason)) {
+    return "Ödeme tutarı tek işlem üst limitini aşıyor (#14 ExceedsMaxPerPayment).";
+  }
+  if (code.includes("ExceedsGrantRemaining") || /exceeds grant remaining|remaining/i.test(reason)) {
+    return "Ödeme tutarı kalan tahsis üst limitini aşıyor (#15 ExceedsGrantRemaining).";
+  }
+  if (code.includes("PairNotApproved") || /pair.*not approved|allowlist/i.test(reason)) {
+    return "Ajan-tedarikçi çifti Şirket Sahibi izin listesinde onaylı değil (#21 PairNotApproved).";
+  }
+  if (code.includes("GrantNotFound") || /grant.*not found/i.test(reason)) {
+    return "İlgili tahsis bulunamadı (#9 GrantNotFound).";
+  }
+  if (code.includes("GrantRevoked") || /grant.*revoked/i.test(reason)) {
+    return "Tahsis iptal edildi (#10 GrantRevoked).";
+  }
+  if (code.includes("GrantExpired") || /grant.*expired/i.test(reason)) {
+    return "Tahsis süresi doldu (#11 GrantExpired).";
+  }
+  if (code.includes("InvoiceAlreadyPaid") || /invoice.*already paid/i.test(reason)) {
+    return "Bu fatura daha önce ödendi (#16 InvoiceAlreadyPaid).";
+  }
+  if (code.includes("InvalidVendor") || /invalid vendor|vendor mismatch/i.test(reason)) {
+    return "Tedarikçi adresi tahsisle eşleşmiyor (#13 InvalidVendor).";
+  }
+  if (code.includes("MissionNotActive") || /mission.*not active/i.test(reason)) {
+    return "Görev aktif değil (#4 MissionNotActive).";
+  }
+  if (code.includes("InsufficientUnlocked") || /insufficient unlocked/i.test(reason)) {
+    return "Serbest kasa rezervi yetersiz (#7 InsufficientUnlocked).";
+  }
+  const paidMatch = reason.match(/paid\s+([0-9.]+)(?:\s+([A-Z]+))?/i);
+  if (paidMatch) {
+    const grantMatch = reason.match(/grant\s+'?([A-Za-z0-9_]+)'?/i);
+    const grantName =
+      grantMatch?.[1] === "research"
+        ? "Araştırma"
+        : grantMatch?.[1] === "vision"
+          ? "Görsel"
+          : grantMatch?.[1];
+    return grantName
+      ? `Ajan ${grantName} tahsisinden ${paidMatch[1]} ${paidMatch[2] ?? "USDC"} ödedi.`
+      : `Ajan ${paidMatch[1]} ${paidMatch[2] ?? "USDC"} ödedi.`;
+  }
+  if (/closed|refunded/i.test(reason)) {
+    return "Görev kapatıldı ve kalan bakiye Şirket Sahibine iade edildi.";
+  }
+  if (/ok|succeeded|accepted/i.test(reason)) {
+    return "İşlem kurallara uygun olarak onaylandı.";
+  }
+  return reason;
 }
 
 function draftFromPreset(
@@ -147,13 +298,31 @@ function draftFromPreset(
   };
 }
 
-function validateAmountText(raw: string, fieldName: string): { ok: true; stroops: bigint } | { ok: false; error: string } {
+function validateAmountText(
+  raw: string,
+  fieldName: string,
+  lang: Lang,
+): { ok: true; stroops: bigint } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (containsSecretShapedValue(trimmed)) {
-    return { ok: false, error: `${fieldName}: secret-shaped value blocked.` };
+    return {
+      ok: false,
+      error: tx(
+        lang,
+        `${fieldName}: secret-shaped value blocked.`,
+        `${fieldName}: gizli anahtar biçimli değer engellendi.`,
+      ),
+    };
   }
   if (trimmed.length === 0) {
-    return { ok: false, error: `${fieldName} is required (7-decimal amount, e.g. 0.25).` };
+    return {
+      ok: false,
+      error: tx(
+        lang,
+        `${fieldName} is required (7-decimal amount, e.g. 0.25).`,
+        `${fieldName} zorunludur (7 ondalıklı tutar, örn. 0.25).`,
+      ),
+    };
   }
   try {
     const stroops = parseDecimalToStroops(trimmed);
@@ -164,7 +333,11 @@ function validateAmountText(raw: string, fieldName: string): { ok: true; stroops
       error:
         err instanceof Error
           ? `${fieldName}: ${err.message}`
-          : `${fieldName} must be a non-negative 7-decimal string.`,
+          : tx(
+              lang,
+              `${fieldName} must be a non-negative 7-decimal string.`,
+              `${fieldName} negatif olmayan 7 ondalıklı bir sayı olmalıdır.`,
+            ),
     };
   }
 }
@@ -175,23 +348,48 @@ function buildPolicyFromDraft(
   grantExpiry: number,
   errors: Record<string, string>,
   prefix: "a" | "b",
+  lang: Lang,
 ): PolicyConfig | null {
   if (containsSecretShapedValue(draft.label)) {
-    errors[`${prefix}_label`] = "Secret-shaped text is blocked in policy label.";
+    errors[`${prefix}_label`] = tx(
+      lang,
+      "Secret-shaped text is blocked in policy label.",
+      "Kural etiketinde gizli anahtar biçimli metin engellendi.",
+    );
   } else if (draft.label.trim().length === 0) {
-    errors[`${prefix}_label`] = `${sideName} label is required.`;
+    errors[`${prefix}_label`] = tx(
+      lang,
+      `${sideName} label is required.`,
+      `${sideName} etiketi zorunludur.`,
+    );
   }
 
-  const resCap = validateAmountText(draft.research.capText, "Research Cap");
+  const resCap = validateAmountText(
+    draft.research.capText,
+    tx(lang, "Research Cap", "Araştırma Üst Limiti"),
+    lang,
+  );
   if (!resCap.ok) errors[`${prefix}_res_cap`] = resCap.error;
 
-  const resMax = validateAmountText(draft.research.maxPerPaymentText, "Research Max/Tx");
+  const resMax = validateAmountText(
+    draft.research.maxPerPaymentText,
+    tx(lang, "Research Max/Tx", "Araştırma İşlem Başına Limit"),
+    lang,
+  );
   if (!resMax.ok) errors[`${prefix}_res_max`] = resMax.error;
 
-  const visCap = validateAmountText(draft.vision.capText, "Vision Cap");
+  const visCap = validateAmountText(
+    draft.vision.capText,
+    tx(lang, "Vision Cap", "Görsel Üst Limiti"),
+    lang,
+  );
   if (!visCap.ok) errors[`${prefix}_vis_cap`] = visCap.error;
 
-  const visMax = validateAmountText(draft.vision.maxPerPaymentText, "Vision Max/Tx");
+  const visMax = validateAmountText(
+    draft.vision.maxPerPaymentText,
+    tx(lang, "Vision Max/Tx", "Görsel İşlem Başına Limit"),
+    lang,
+  );
   if (!visMax.ok) errors[`${prefix}_vis_max`] = visMax.error;
 
   if (!resCap.ok || !resMax.ok || !visCap.ok || !visMax.ok || errors[`${prefix}_label`]) {
@@ -226,6 +424,7 @@ function buildPolicyFromDraft(
 }
 
 export default function PolicyComparePanel(props: PolicyComparePanelProps) {
+  const { lang, t } = useUiPreferences();
   const baseId = useId();
   const [draft, setDraft] = useState<CompareDraftState>(() =>
     draftFromPreset("strict_vs_permissive_max_tx", props),
@@ -275,24 +474,30 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
     errorMessage: string | null;
   }>(() => {
     const fieldErrors: Record<string, string> = {};
-    const fundedParsed = validateAmountText(draft.fundedText, "Shared Funded Budget");
+    const fundedParsed = validateAmountText(
+      draft.fundedText,
+      tx(lang, "Shared Funded Budget", "Ortak Fonlanan Bütçe"),
+      lang,
+    );
     if (!fundedParsed.ok) {
       fieldErrors.funded = fundedParsed.error;
     }
 
     const policyA = buildPolicyFromDraft(
       draft.policyA,
-      "Policy A",
+      tx(lang, "Policy A", "Kural A"),
       props.grantExpiry,
       fieldErrors,
       "a",
+      lang,
     );
     const policyB = buildPolicyFromDraft(
       draft.policyB,
-      "Policy B",
+      tx(lang, "Policy B", "Kural B"),
       props.grantExpiry,
       fieldErrors,
       "b",
+      lang,
     );
 
     if (!fundedParsed.ok || !policyA || !policyB) {
@@ -300,7 +505,11 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
         fieldErrors,
         comparison: null,
         jsonText: null,
-        errorMessage: "Fix highlighted input validation errors to run policy comparison.",
+        errorMessage: tx(
+          lang,
+          "Fix highlighted input validation errors to run policy comparison.",
+          "Kural karşılaştırmasını çalıştırmak için işaretli giriş doğrulama hatalarını düzeltin.",
+        ),
       };
     }
 
@@ -325,7 +534,9 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
         comparison: null,
         jsonText: null,
         errorMessage:
-          err instanceof Error ? err.message : "Failed to run policy comparison.",
+          err instanceof Error
+            ? err.message
+            : tx(lang, "Failed to run policy comparison.", "Kural karşılaştırması çalıştırılamadı."),
       };
     }
   }, [
@@ -333,6 +544,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
     draft.policyA,
     draft.policyB,
     draft.workflow,
+    lang,
     props.actors.manager.address,
     props.actors.owner.address,
     props.assetContractId,
@@ -378,23 +590,37 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
   const handleCopyJson = async () => {
     if (!evaluation.jsonText) {
       announceStatus(
-        evaluation.errorMessage ?? "Blocked export: invalid or secret-contaminated comparison.",
+        evaluation.errorMessage ??
+          t(
+            "Blocked export: invalid or secret-contaminated comparison.",
+            "Dışa aktarım engellendi: geçersiz veya gizli veri içeren karşılaştırma.",
+          ),
         true,
       );
       return;
     }
     try {
       await navigator.clipboard.writeText(evaluation.jsonText);
-      announceStatus("Copied comparison JSON", false);
+      announceStatus(t("Copied comparison JSON", "Karşılaştırma JSON kopyalandı"), false);
     } catch {
-      announceStatus("Copy failed — use Download Comparison JSON", true);
+      announceStatus(
+        t(
+          "Copy failed — use Download Comparison JSON",
+          "Kopyalama başarısız — Karşılaştırma JSON İndir düğmesini kullanın",
+        ),
+        true,
+      );
     }
   };
 
   const handleDownloadJson = () => {
     if (!evaluation.jsonText) {
       announceStatus(
-        evaluation.errorMessage ?? "Blocked download: invalid or secret-contaminated comparison.",
+        evaluation.errorMessage ??
+          t(
+            "Blocked download: invalid or secret-contaminated comparison.",
+            "İndirme engellendi: geçersiz veya gizli veri içeren karşılaştırma.",
+          ),
         true,
       );
       return;
@@ -408,7 +634,13 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    announceStatus(`Downloaded float402-policy-compare-${draft.presetId}.json`, false);
+    announceStatus(
+      t(
+        `Downloaded float402-policy-compare-${draft.presetId}.json`,
+        `float402-policy-compare-${draft.presetId}.json indirildi`,
+      ),
+      false,
+    );
   };
 
   const comparison = evaluation.comparison;
@@ -456,17 +688,17 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
               }`}
             >
               {g.pairMode === "active"
-                ? "Pair Active"
+                ? t("Pair Active", "Çift Aktif")
                 : g.pairMode === "revoked"
-                  ? "Pair Revoked (#21 on Pay)"
-                  : "Pair Omitted (#21 on Grant)"}
+                  ? t("Pair Revoked (#21 on Pay)", "Çift İptal (Ödemede #21)")
+                  : t("Pair Omitted (#21 on Grant)", "Çift Hariç (Tahsiste #21)")}
             </span>
           </div>
 
           <div className={s.grantFields}>
             <div className={s.field}>
               <label className={s.label} htmlFor={capId}>
-                Grant Cap ({props.assetSymbol})
+                {t(`Grant Cap (${props.assetSymbol})`, `Tahsis Üst Limiti (${props.assetSymbol})`)}
               </label>
               <input
                 id={capId}
@@ -493,7 +725,10 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
 
             <div className={s.field}>
               <label className={s.label} htmlFor={maxId}>
-                Max Per Payment ({props.assetSymbol})
+                {t(
+                  `Max Per Payment (${props.assetSymbol})`,
+                  `İşlem Başına Limit (${props.assetSymbol})`,
+                )}
               </label>
               <input
                 id={maxId}
@@ -522,7 +757,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
 
             <div className={`${s.field} ${s.fieldFull}`}>
               <label className={s.label} htmlFor={pairId}>
-                Owner Allowlist Pair Status
+                {t("Owner Allowlist Pair Status", "Şirket Sahibi İzin Listesi Çift Durumu")}
               </label>
               <select
                 id={pairId}
@@ -535,12 +770,18 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                   })
                 }
               >
-                <option value="active">Active (Pair Approved)</option>
+                <option value="active">{t("Active (Pair Approved)", "Aktif (Çift Onaylandı)")}</option>
                 <option value="revoked">
-                  Revoked After Grant (Paused -&gt; #21 PairNotApproved)
+                  {t(
+                    "Revoked After Grant (Paused -> #21 PairNotApproved)",
+                    "Tahsis Sonrası İptal (Duraklatıldı -> #21 PairNotApproved)",
+                  )}
                 </option>
                 <option value="omitted">
-                  Omitted (Never Approved -&gt; #21 Grant / #9 Pay)
+                  {t(
+                    "Omitted (Never Approved -> #21 Grant / #9 Pay)",
+                    "Hariç (Hiç Onaylanmadı -> #21 Tahsis / #9 Ödeme)",
+                  )}
                 </option>
               </select>
             </div>
@@ -558,7 +799,9 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
         <legend className={s.policyLegend}>{legendText}</legend>
 
         <div className={s.policyHeadMeta}>
-          <span className={s.sectionEyebrow}>Isolated Sandbox Simulation</span>
+          <span className={s.sectionEyebrow}>
+            {t("Isolated Sandbox Simulation", "İzole Deneme Alanı Simülasyonu")}
+          </span>
           {policyOutcome && (
             <span
               className={`${s.statusTag} ${
@@ -566,22 +809,28 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
               }`}
             >
               {policyOutcome.setupOk
-                ? `Setup OK (${policyOutcome.finalState.grants.length} grants)`
-                : `Setup Reject: ${setupFailure?.errorCode ?? "Constraint"}`}
+                ? t(
+                    `Setup OK (${policyOutcome.finalState.grants.length} grants)`,
+                    `Kurulum Tamam (${policyOutcome.finalState.grants.length} tahsis)`,
+                  )
+                : t(
+                    `Setup Reject: ${setupFailure?.errorCode ?? "Constraint"}`,
+                    `Kurulum Reddi: ${setupFailure?.errorCode ?? "Kısıt"}`,
+                  )}
             </span>
           )}
         </div>
 
         <div className={s.field}>
           <label className={s.label} htmlFor={labelId}>
-            Policy Label
+            {t("Policy Label", "Kural Etiketi")}
           </label>
           <input
             id={labelId}
             name={`${prefix}_label`}
             className={s.input}
             type="text"
-            value={policyDraft.label}
+            value={localizePolicyLabel(policyDraft.label, lang)}
             aria-invalid={Boolean(labelErr)}
             aria-describedby={labelErr ? labelErrId : undefined}
             onChange={(e) =>
@@ -598,8 +847,8 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
           )}
         </div>
 
-        {renderWorkerBlock("research", "Research Grant (research)")}
-        {renderWorkerBlock("vision", "Vision Grant (vision)")}
+        {renderWorkerBlock("research", t("Research Grant (research)", "Araştırma Tahsisi (research)"))}
+        {renderWorkerBlock("vision", t("Vision Grant (vision)", "Görsel Tahsisi (vision)"))}
       </fieldset>
     );
   };
@@ -618,68 +867,95 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
       <div className={s.modelBanner}>
         <div className={s.modelBannerTop}>
           <span className={`${s.modelBadge} ${s.mono}`}>
-            {"MODEL / SIMULATION ONLY · Independent from Active Sandbox & On-Chain State"}
+            {t(
+              "MODEL / SIMULATION ONLY · Independent from Active Sandbox & On-Chain State",
+              "YALNIZCA MODEL / SİMÜLASYON · Aktif Deneme Alanı ve Zincir Durumundan Bağımsız",
+            )}
           </span>
-          <span className={`${s.statusTag} ${s.tagNeutral} ${s.mono}`}>
-            simulationModelOnly: true · mutatesSandboxSession: false
+          <span className={`${s.statusTag} ${s.tagNeutral}`}>
+            {t("Simulation Model Only · Session Untouched", "Yalnızca Simülasyon · Oturum Değişmez")}
           </span>
         </div>
-        <p className={s.modelText}>
-          Runs Policy A and Policy B in parallel on fresh immutable{" "}
-          <span className={s.mono}>SandboxState</span> snapshots via{" "}
-          <span className={s.mono}>policy-engine.mjs</span>. Editing parameters or running
-          presets here never modifies your active 3-Tier Sandbox session above, never sends
-          Soroban RPC requests, and never moves Testnet funds.
-        </p>
+        {lang === "tr" ? (
+          <p className={s.modelText}>
+            Kural A ve Kural B&apos;yi yerel kural motoru üzerinden bağımsız anlık görüntülerde
+            paralel çalıştırır. Burada parametre düzenlemek veya senaryo çalıştırmak yukarıdaki 3
+            Kademeli Kural Deneme Alanı oturumunuzu değiştirmez, Soroban RPC isteği göndermez ve
+            Testnet fonu taşımaz.
+          </p>
+        ) : (
+          <p className={s.modelText}>
+            Runs Policy A and Policy B in parallel on fresh immutable{" "}
+            <span className={s.mono}>SandboxState</span> snapshots via{" "}
+            <span className={s.mono}>policy-engine.mjs</span>. Editing parameters or running
+            presets here never modifies your active 3-Tier Sandbox session above, never sends
+            Soroban RPC requests, and never moves Testnet funds.
+          </p>
+        )}
       </div>
 
       <div className={s.headerRow}>
         <div>
           <h2 id={headingId} className={s.headingTitle}>
-            6. Policy Compare (A vs B Counterfactual Simulator)
+            {t(
+              "6. Policy Compare (A vs B Counterfactual Simulator)",
+              "6. Kural Karşılaştırma (A vs B Karşı-Olgusal Simülatör)",
+            )}
           </h2>
           <p className={s.headingSub}>
-            Test how alternative grant caps, per-payment ceilings, and Owner pair pauses change
-            realizable spend, first divergent decision, and projected mission refund over the
-            exact same worker workflow.
+            {t(
+              "Test how alternative grant caps, per-payment ceilings, and Owner pair pauses change realizable spend, first divergent decision, and projected mission refund over the exact same worker workflow.",
+              "Alternatif tahsis üst limitlerinin, işlem başına tavanların ve Şirket Sahibi çift duraklatmalarının aynı çalışan iş akışı üzerinde gerçekleşen harcamayı, ilk ayrışan kararı ve öngörülen görev iadesini nasıl değiştirdiğini test edin.",
+            )}
           </p>
         </div>
       </div>
 
       {/* Presets + Shared Funded Budget */}
       <div className={s.presetBar}>
-        <span className={s.sectionEyebrow}>Comparison Presets &amp; Shared Initial Budget</span>
+        <span className={s.sectionEyebrow}>
+          {t(
+            "Comparison Presets & Shared Initial Budget",
+            "Karşılaştırma Senaryoları ve Ortak Başlangıç Bütçesi",
+          )}
+        </span>
         <div className={s.btnRow}>
-          {POLICY_COMPARE_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              aria-pressed={draft.presetId === preset.id}
-              className={`${s.presetBtn} ${
-                draft.presetId === preset.id ? s.presetBtnActive : ""
-              }`}
-              onClick={() => selectPreset(preset.id)}
-            >
-              {preset.title}
-            </button>
-          ))}
+          {POLICY_COMPARE_PRESETS.map((preset) => {
+            const localizedPreset = getLocalizedComparePreset(preset, lang);
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={draft.presetId === preset.id}
+                className={`${s.presetBtn} ${
+                  draft.presetId === preset.id ? s.presetBtnActive : ""
+                }`}
+                onClick={() => selectPreset(preset.id)}
+              >
+                {localizedPreset.title}
+              </button>
+            );
+          })}
           <button type="button" className={s.secondaryBtn} onClick={mirrorAToB}>
-            Mirror A → B
+            {t("Mirror A → B", "A → B Kopyala")}
           </button>
           <button
             type="button"
             className={s.secondaryBtn}
             onClick={() => selectPreset(draft.presetId)}
           >
-            Reset Preset
+            {t("Reset Preset", "Senaryoyu Sıfırla")}
           </button>
         </div>
-        <p className={s.presetDesc}>{activePresetMeta.description}</p>
+        <p className={s.presetDesc}>{getLocalizedComparePreset(activePresetMeta, lang).description}</p>
 
         <div className={s.grantFields}>
           <div className={s.field}>
             <label className={s.label} htmlFor={fundedId}>
-              Shared Funded Mission Budget ({props.assetSymbol})
+              {t(
+                `Shared Funded Mission Budget (${props.assetSymbol})`,
+                `Ortak Fonlanan Görev Bütçesi (${props.assetSymbol})`,
+              )}
             </label>
             <input
               id={fundedId}
@@ -708,19 +984,32 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
 
       {/* Editable Policy A & Policy B Controls */}
       <div className={s.policyGrid}>
-        {renderPolicyEditor("policyA", "a", "Policy A (Baseline)", comparison?.policyA ?? null)}
-        {renderPolicyEditor("policyB", "b", "Policy B (Candidate)", comparison?.policyB ?? null)}
+        {renderPolicyEditor(
+          "policyA",
+          "a",
+          t("Policy A (Baseline)", "Kural A (Temel)"),
+          comparison?.policyA ?? null,
+        )}
+        {renderPolicyEditor(
+          "policyB",
+          "b",
+          t("Policy B (Candidate)", "Kural B (Aday)"),
+          comparison?.policyB ?? null,
+        )}
       </div>
 
       {/* Identical Shared Worker Workflow */}
       <div className={s.workflowBox}>
         <span className={s.sectionEyebrow}>
-          Identical Shared Worker Workflow ({draft.workflow.length} Sequential Operations)
+          {t(
+            `Identical Shared Worker Workflow (${draft.workflow.length} Sequential Operations)`,
+            `Aynı Ortak Çalışan İş Akışı (${draft.workflow.length} Sıralı İşlem)`,
+          )}
         </span>
         <ol className={s.workflowChips}>
           {draft.workflow.map((step, idx) => (
             <li key={step.opId} className={`${s.workflowChip} ${s.mono}`}>
-              #{idx + 1} {step.label}
+              #{idx + 1} {localizeWorkflowStepLabel(step.label, lang)}
               {typeof step.amountStroops === "bigint"
                 ? ` (${formatStroopsToDecimal(step.amountStroops)} ${props.assetSymbol})`
                 : ""}
@@ -738,19 +1027,24 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
       {comparison && (
         <>
           {/* Side-by-Side Summary Metrics */}
-          <div className={s.metricsGrid} aria-label="Policy A and B summary metrics">
+          <div
+            className={s.metricsGrid}
+            aria-label={t("Policy A and B summary metrics", "Kural A ve B özet metrikleri")}
+          >
             <div className={s.metricCard}>
-              <div className={s.metricTitle}>Realizable Total Spend</div>
+              <div className={s.metricTitle}>
+                {t("Realizable Total Spend", "Gerçekleşen Toplam Harcama")}
+              </div>
               <div className={s.metricPair}>
                 <div>
-                  <span className={s.metricSideLabel}>Policy A</span>
+                  <span className={s.metricSideLabel}>{t("Policy A", "Kural A")}</span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyA.realizedSpentStroops)}{" "}
                     {props.assetSymbol}
                   </span>
                 </div>
                 <div>
-                  <span className={s.metricSideLabel}>Policy B</span>
+                  <span className={s.metricSideLabel}>{t("Policy B", "Kural B")}</span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyB.realizedSpentStroops)}{" "}
                     {props.assetSymbol}
@@ -758,7 +1052,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 </div>
               </div>
               <div className={s.metricDeltaRow}>
-                <span>Spend Delta (B - A)</span>
+                <span>{t("Spend Delta (B - A)", "Harcama Farkı (B - A)")}</span>
                 <strong className={`${s.deltaHighlight} ${s.mono}`}>
                   {formatSignedDelta(comparison.deltas.spentDeltaStroops, props.assetSymbol)}
                 </strong>
@@ -766,17 +1060,19 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
             </div>
 
             <div className={s.metricCard}>
-              <div className={s.metricTitle}>Remaining Budget (Unlocked + Allocated)</div>
+              <div className={s.metricTitle}>
+                {t("Remaining Budget (Unlocked + Allocated)", "Kalan Bütçe (Serbest + Tahsisli)")}
+              </div>
               <div className={s.metricPair}>
                 <div>
-                  <span className={s.metricSideLabel}>Policy A</span>
+                  <span className={s.metricSideLabel}>{t("Policy A", "Kural A")}</span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyA.remainingTotalStroops)}{" "}
                     {props.assetSymbol}
                   </span>
                 </div>
                 <div>
-                  <span className={s.metricSideLabel}>Policy B</span>
+                  <span className={s.metricSideLabel}>{t("Policy B", "Kural B")}</span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyB.remainingTotalStroops)}{" "}
                     {props.assetSymbol}
@@ -784,7 +1080,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 </div>
               </div>
               <div className={s.metricDeltaRow}>
-                <span>Remaining Delta (B - A)</span>
+                <span>{t("Remaining Delta (B - A)", "Kalan Farkı (B - A)")}</span>
                 <strong className={`${s.deltaHighlight} ${s.mono}`}>
                   {formatSignedDelta(
                     comparison.deltas.remainingTotalDeltaStroops,
@@ -795,17 +1091,26 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
             </div>
 
             <div className={s.metricCard}>
-              <div className={s.metricTitle}>Projected End-of-Mission Refund &amp; Delta</div>
+              <div className={s.metricTitle}>
+                {t(
+                  "Projected End-of-Mission Refund & Delta",
+                  "Öngörülen Görev Sonu İadesi ve Fark",
+                )}
+              </div>
               <div className={s.metricPair}>
                 <div>
-                  <span className={s.metricSideLabel}>Policy A Lifecycle Refund</span>
+                  <span className={s.metricSideLabel}>
+                    {t("Policy A Lifecycle Refund", "Kural A Yaşam Döngüsü İadesi")}
+                  </span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyA.projectedRefundStroops)}{" "}
                     {props.assetSymbol}
                   </span>
                 </div>
                 <div>
-                  <span className={s.metricSideLabel}>Policy B Lifecycle Refund</span>
+                  <span className={s.metricSideLabel}>
+                    {t("Policy B Lifecycle Refund", "Kural B Yaşam Döngüsü İadesi")}
+                  </span>
                   <span className={`${s.metricVal} ${s.mono}`}>
                     {formatStroopsToDecimal(comparison.policyB.projectedRefundStroops)}{" "}
                     {props.assetSymbol}
@@ -813,7 +1118,12 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 </div>
               </div>
               <div className={s.metricDeltaRow}>
-                <span>Projected Refund Delta (B - A; funded - spent)</span>
+                <span>
+                  {t(
+                    "Projected Refund Delta (B - A; funded - spent)",
+                    "Öngörülen İade Farkı (B - A; fonlanan - harcanan)",
+                  )}
+                </span>
                 <strong className={`${s.deltaHighlight} ${s.mono}`}>
                   {formatSignedDelta(comparison.deltas.refundDeltaStroops, props.assetSymbol)}
                 </strong>
@@ -831,12 +1141,16 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 }`}
               >
                 {comparison.policyA.finalInvariantOk && comparison.policyB.finalInvariantOk
-                  ? "ALL STEPS INVARIANT OK (7-DEC BIGINT)"
-                  : "INVARIANT MISMATCH"}
+                  ? t(
+                      "ALL STEPS INVARIANT OK (7-DEC BIGINT)",
+                      "TÜM ADIMLARDA MUHASEBE DENGESİ TAMAM (7 ONDALIK)",
+                    )
+                  : t("INVARIANT MISMATCH", "MUHASEBE DENGESİ UYUŞMAZLIĞI")}
               </span>
               <span className={s.mono}>
-                Accepted: A {comparison.policyA.acceptedCount}/{comparison.workflowLength} vs B{" "}
-                {comparison.policyB.acceptedCount}/{comparison.workflowLength} (delta{" "}
+                {t("Accepted:", "Onaylanan:")} A {comparison.policyA.acceptedCount}/
+                {comparison.workflowLength} vs B {comparison.policyB.acceptedCount}/
+                {comparison.workflowLength} ({t("delta", "fark")}{" "}
                 {comparison.deltas.acceptedStepsDelta > 0
                   ? `+${comparison.deltas.acceptedStepsDelta}`
                   : comparison.deltas.acceptedStepsDelta}
@@ -844,8 +1158,9 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
               </span>
             </div>
             <span className={s.mono}>
-              Funded {formatStroopsToDecimal(comparison.initialConditions.fundedStroops)}{" "}
-              {props.assetSymbol} · {comparison.verificationLayer}
+              {t("Funded", "Fonlanan")}{" "}
+              {formatStroopsToDecimal(comparison.initialConditions.fundedStroops)}{" "}
+              {props.assetSymbol} · {t("Local Preflight", "Yerel Ön Kontrol")}
             </span>
           </div>
 
@@ -855,13 +1170,19 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
               comparison.firstDivergence === null ? s.divergenceCardMatch : ""
             }`}
             role="region"
-            aria-label="First divergent decision"
+            aria-label={t("First divergent decision", "İlk ayrışan karar")}
           >
             <div className={s.divergenceHead}>
               <h3 className={s.divergenceTitle}>
                 {comparison.firstDivergence
-                  ? `First Divergent Decision · Step #${comparison.firstDivergence.stepIndex + 1} (${comparison.firstDivergence.opId})`
-                  : "First Divergent Decision · None (Same Workflow Decisions, Spend & Refund)"}
+                  ? t(
+                      `First Divergent Decision · Step #${comparison.firstDivergence.stepIndex + 1} (${comparison.firstDivergence.opId})`,
+                      `İlk Ayrışan Karar · Adım #${comparison.firstDivergence.stepIndex + 1} (${comparison.firstDivergence.opId})`,
+                    )
+                  : t(
+                      "First Divergent Decision · None (Same Workflow Decisions, Spend & Refund)",
+                      "İlk Ayrışan Karar · Yok (Aynı İş Akışı Kararları, Harcama ve İade)",
+                    )}
               </h3>
               <span
                 className={`${s.statusTag} ${
@@ -871,28 +1192,45 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 } ${s.mono}`}
               >
                 {comparison.firstDivergence
-                  ? `A: ${comparison.firstDivergence.policyACode ?? "OK"} vs B: ${comparison.firstDivergence.policyBCode ?? "OK"}`
+                  ? `A: ${comparison.firstDivergence.policyACode ?? t("OK", "ONAYLANDI")} vs B: ${comparison.firstDivergence.policyBCode ?? t("OK", "ONAYLANDI")}`
                   : comparison.reservationSummary?.reservationDiffers
-                    ? "Same Spend · Reservation Differs"
-                    : "0 Deltas"}
+                    ? t("Same Spend · Reservation Differs", "Aynı Harcama · Rezerv Farklı")
+                    : t("0 Deltas", "0 Fark")}
               </span>
             </div>
             <p className={s.divergenceSummary}>
               {comparison.firstDivergence
-                ? comparison.firstDivergence.summary
+                ? t(
+                    comparison.firstDivergence.summary,
+                    `Adım #${comparison.firstDivergence.stepIndex + 1} (${comparison.firstDivergence.opId}) noktasında ilk ayrışma oluştu: Kural A = ${comparison.firstDivergence.policyACode ?? "ONAYLANDI"}, Kural B = ${comparison.firstDivergence.policyBCode ?? "ONAYLANDI"}.`,
+                  )
                 : comparison.reservationSummary?.reservationDiffers
-                  ? `Policy A and Policy B produced the same workflow decisions, realized spend, and lifecycle refund, while differing in reserve allocation: Unlocked Reserve Delta (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingUnlockedDeltaStroops, props.assetSymbol)} · Allocated Grant Cap Delta (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingAllocatedDeltaStroops, props.assetSymbol)}.`
-                  : "Policy A and Policy B produced identical workflow decisions, reserve allocations, realized spend, and lifecycle refund."}
+                  ? t(
+                      `Policy A and Policy B produced the same workflow decisions, realized spend, and lifecycle refund, while differing in reserve allocation: Unlocked Reserve Delta (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingUnlockedDeltaStroops, props.assetSymbol)} · Allocated Grant Cap Delta (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingAllocatedDeltaStroops, props.assetSymbol)}.`,
+                      `Kural A ve Kural B aynı iş akışı kararlarını, gerçekleşen harcamayı ve yaşam döngüsü iadesini üretti; ancak rezerv dağılımında ayrıştı: Serbest Rezerv Farkı (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingUnlockedDeltaStroops, props.assetSymbol)} · Tahsisli Üst Limit Farkı (B - A) ${formatSignedDelta(comparison.reservationSummary.remainingAllocatedDeltaStroops, props.assetSymbol)}.`,
+                    )
+                  : t(
+                      "Policy A and Policy B produced identical workflow decisions, reserve allocations, realized spend, and lifecycle refund.",
+                      "Kural A ve Kural B aynı iş akışı kararlarını, rezerv dağılımlarını, gerçekleşen harcamayı ve yaşam döngüsü iadesini üretti.",
+                    )}
             </p>
             {comparison.firstDivergence && (
               <div className={s.divergenceReasons}>
                 <div className={s.reasonBox}>
-                  <strong>{comparison.policyA.label}:</strong>{" "}
-                  {comparison.firstDivergence.policyAReason}
+                  <strong>{localizePolicyLabel(comparison.policyA.label, lang)}:</strong>{" "}
+                  {localizeCompareReason(
+                    comparison.firstDivergence.policyAReason,
+                    comparison.firstDivergence.policyACode,
+                    lang,
+                  )}
                 </div>
                 <div className={s.reasonBox}>
-                  <strong>{comparison.policyB.label}:</strong>{" "}
-                  {comparison.firstDivergence.policyBReason}
+                  <strong>{localizePolicyLabel(comparison.policyB.label, lang)}:</strong>{" "}
+                  {localizeCompareReason(
+                    comparison.firstDivergence.policyBReason,
+                    comparison.firstDivergence.policyBCode,
+                    lang,
+                  )}
                 </div>
               </div>
             )}
@@ -907,16 +1245,18 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
           >
             <table className={s.compareTable}>
               <caption id={tableCaptionId}>
-                Step-by-step Policy A vs Policy B decisions ({comparison.workflowLength} shared
-                operations)
+                {t(
+                  `Step-by-step Policy A vs Policy B decisions (${comparison.workflowLength} shared operations)`,
+                  `Adım adım Kural A vs Kural B kararları (${comparison.workflowLength} ortak işlem)`,
+                )}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Step</th>
-                  <th scope="col">Action &amp; Amount</th>
-                  <th scope="col">{comparison.policyA.label}</th>
-                  <th scope="col">{comparison.policyB.label}</th>
-                  <th scope="col">Comparison</th>
+                  <th scope="col">{t("Step", "Adım")}</th>
+                  <th scope="col">{t("Action & Amount", "İşlem ve Tutar")}</th>
+                  <th scope="col">{localizePolicyLabel(comparison.policyA.label, lang)}</th>
+                  <th scope="col">{localizePolicyLabel(comparison.policyB.label, lang)}</th>
+                  <th scope="col">{t("Comparison", "Karşılaştırma")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -946,10 +1286,10 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                       </th>
                       <td>
                         <div>
-                          <strong>{stepA.label}</strong>
+                          <strong>{localizeWorkflowStepLabel(stepA.label, lang)}</strong>
                         </div>
                         <div className={`${s.cellReason} ${s.mono}`}>
-                          {stepA.action} · {amtText}
+                          {localizeActionName(stepA.action, lang)} · {amtText}
                         </div>
                       </td>
                       <td>
@@ -962,9 +1302,11 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                                 : s.tagWarn
                           } ${s.mono}`}
                         >
-                          {stepA.ok ? "OK" : stepA.errorCode ?? "REJECTED"}
+                          {stepA.ok ? t("OK", "ONAYLANDI") : stepA.errorCode ?? t("REJECTED", "REDDEDİLDİ")}
                         </span>
-                        <div className={s.cellReason}>{stepA.reason}</div>
+                        <div className={s.cellReason}>
+                          {localizeCompareReason(stepA.reason, stepA.errorCode, lang)}
+                        </div>
                       </td>
                       <td>
                         <span
@@ -976,9 +1318,11 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                                 : s.tagWarn
                           } ${s.mono}`}
                         >
-                          {stepB.ok ? "OK" : stepB.errorCode ?? "REJECTED"}
+                          {stepB.ok ? t("OK", "ONAYLANDI") : stepB.errorCode ?? t("REJECTED", "REDDEDİLDİ")}
                         </span>
-                        <div className={s.cellReason}>{stepB.reason}</div>
+                        <div className={s.cellReason}>
+                          {localizeCompareReason(stepB.reason, stepB.errorCode, lang)}
+                        </div>
                       </td>
                       <td>
                         <span
@@ -991,13 +1335,15 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                           } ${s.mono}`}
                         >
                           {isFirstDivergence
-                            ? "FIRST DIVERGENCE"
+                            ? t("FIRST DIVERGENCE", "İLK AYRIŞMA")
                             : diverged
-                              ? "DIVERGED"
-                              : "MATCH"}
+                              ? t("DIVERGED", "AYRIŞTI")
+                              : t("MATCH", "EŞLEŞTİ")}
                         </span>
-                        <div className={`${s.cellReason} ${s.mono}`}>
-                          inv A:{String(stepA.invariantOk)} / B:{String(stepB.invariantOk)}
+                        <div className={s.cellReason}>
+                          {stepA.invariantOk && stepB.invariantOk
+                            ? t("Balance OK (A & B)", "Denge Tamam (A ve B)")
+                            : t("Balance Mismatch", "Denge Uyuşmazlığı")}
                         </div>
                       </td>
                     </tr>
@@ -1016,7 +1362,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 disabled={!evaluation.jsonText}
                 onClick={() => void handleCopyJson()}
               >
-                Copy Comparison JSON
+                {t("Copy Comparison JSON", "Karşılaştırma JSON Kopyala")}
               </button>
               <button
                 type="button"
@@ -1024,7 +1370,7 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
                 disabled={!evaluation.jsonText}
                 onClick={handleDownloadJson}
               >
-                Download Comparison JSON
+                {t("Download Comparison JSON", "Karşılaştırma JSON İndir")}
               </button>
             </div>
             <div
@@ -1039,7 +1385,10 @@ export default function PolicyComparePanel(props: PolicyComparePanelProps) {
             {evaluation.jsonText && (
               <details className={s.jsonDetails}>
                 <summary className={s.jsonSummary}>
-                  Inspect Comparison JSON (Secret-Guarded BigInt Output)
+                  {t(
+                    "Inspect Comparison JSON (Secret-Guarded BigInt Output)",
+                    "Karşılaştırma JSON İncele (Gizli Veri Korumalı BigInt Çıktısı)",
+                  )}
                 </summary>
                 <pre className={`${s.jsonPre} ${s.mono}`}>
                   {evaluation.jsonText}

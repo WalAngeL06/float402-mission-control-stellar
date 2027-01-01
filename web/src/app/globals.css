@@ -26,8 +26,8 @@
   --crimson: #C42B23;
   --text-dim: #34505E;
 
-  --display: var(--f402-display), "Helvetica Neue", Arial, sans-serif;
-  --sans: var(--f402-sans), "Helvetica Neue", Arial, system-ui, sans-serif;
+  --display: var(--f402-display), system-ui, -apple-system, sans-serif;
+  --sans: var(--f402-sans), system-ui, -apple-system, sans-serif;
   --mono: var(--f402-mono), ui-monospace, Consolas, monospace;
 
   --r-xl: 1.75rem;

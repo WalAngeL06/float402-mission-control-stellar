@@ -3,7 +3,7 @@ import AgentCheckoutDemo from "@/components/agent-checkout-demo";
 import { getStaticEvidence } from "@/lib/stellar/evidence";
 
 export const metadata: Metadata = {
-  title: "Agent Checkout Demo · Float402 Mission Control",
+  title: "Agent Checkout · Float402",
   description:
     "Loopback-only HTTP 402 quote -> Soroban policy simulation -> atomic SVG artifact delivery demo (ephemeral local session, x402Compliant: false).",
 };

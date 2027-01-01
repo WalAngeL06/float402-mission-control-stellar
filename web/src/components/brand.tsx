@@ -1,7 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
+import type { RouteId } from "@/lib/navigation";
+import { MissionShell } from "@/components/mission-shell";
 import b from "./brand.module.css";
 
 export const BRAND = {
@@ -60,60 +61,8 @@ export function AppTopbar({
   active,
   rightSlot,
 }: {
-  active: "overview" | "panel" | "sandbox" | "checkout" | "rescue";
+  active: RouteId;
   rightSlot?: ReactNode;
 }) {
-  return (
-    <header className={b.bar}>
-      <Link className={b.brandLink} href="/" aria-label={`${BRAND.name} Overview`}>
-        <BrandMark />
-        <span>{BRAND.name}</span>
-      </Link>
-
-      <div className={b.org}>
-        <b>{BRAND.orgName}</b>
-        <span>{BRAND.orgSub}</span>
-      </div>
-
-      <nav className={b.tabs} aria-label="Mission Control views">
-        <Link
-          href="/"
-          className={b.tabLink}
-          aria-current={active === "overview" ? "page" : undefined}
-        >
-          Overview
-        </Link>
-        <Link
-          href="/panel"
-          className={b.tabLink}
-          aria-current={active === "panel" ? "page" : undefined}
-        >
-          Mission Control
-        </Link>
-        <Link
-          href="/sandbox"
-          className={b.tabLink}
-          aria-current={active === "sandbox" ? "page" : undefined}
-        >
-          Policy Sandbox
-        </Link>
-        <Link
-          href="/checkout"
-          className={b.tabLink}
-          aria-current={active === "checkout" ? "page" : undefined}
-        >
-          Checkout Demo
-        </Link>
-        <Link
-          href="/rescue"
-          className={b.tabLink}
-          aria-current={active === "rescue" ? "page" : undefined}
-        >
-          Mission Rescue
-        </Link>
-      </nav>
-
-      {rightSlot ? <div className={b.who}>{rightSlot}</div> : null}
-    </header>
-  );
+  return <MissionShell active={active} rightSlot={rightSlot} />;
 }

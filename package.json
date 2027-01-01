@@ -10,7 +10,9 @@
     "sdk:plan": "node sdk/cli.mjs",
     "test:sdk": "node --test sdk/sdk.test.mjs",
     "demo:agent-checkout": "node checkout/server.mjs",
-    "test:checkout": "node --test checkout/checkout.test.mjs"
+    "test:checkout": "node --test checkout/checkout.test.mjs",
+    "r10:preflight": "node scripts/r10-preflight.mjs",
+    "test:r10": "node --test scripts/r10-preflight.test.mjs scripts/r10-runner.test.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

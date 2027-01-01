@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { pickText, tx, type Lang, type LocalizedText } from "@/lib/i18n";
+import { useUiPreferences } from "@/lib/ui-preferences";
 import {
   computeGrantView,
   createSandboxState,
@@ -30,7 +32,7 @@ import {
   sanitizeExportableOperations,
 } from "@/lib/sandbox/sandbox-export";
 import type { RecordedSandboxOp, SandboxProbeId } from "@/lib/sandbox/sandbox-export";
-import { AppTopbar } from "@/components/brand";
+import { MissionShell } from "@/components/mission-shell";
 import PolicyComparePanel from "@/components/policy-compare-panel";
 import s from "@/app/sandbox/sandbox.module.css";
 
@@ -59,17 +61,23 @@ type DecisionOutcomeKind = "ok" | "contract_rule" | "local_planner" | "clock";
 
 type RecordedOpEntry = RecordedSandboxOp;
 
+type MaybeLocalized = string | LocalizedText;
+
+function renderLocalized(lang: Lang, value: MaybeLocalized): string {
+  return typeof value === "string" ? value : pickText(lang, value);
+}
+
 type DecisionLogEntry = {
   id: number;
   step: number;
   outcome: DecisionOutcomeKind;
-  badgeText: string;
-  actionLabel: string;
-  actorLabel: string;
+  badgeText: MaybeLocalized;
+  actionLabel: MaybeLocalized;
+  actorLabel: MaybeLocalized;
   sourceAccountLabel: string;
-  message: string;
-  affectedSummary: string;
-  postCloseRefundSummary: string | null;
+  message: MaybeLocalized;
+  affectedSummary: MaybeLocalized;
+  postCloseRefundSummary: MaybeLocalized | null;
   timestampUtc: string;
 };
 
@@ -95,16 +103,16 @@ function formatEpochUtc(epochSec: bigint): string {
   return `${new Date(ms).toISOString().slice(0, 19)}Z`;
 }
 
-function formatDeltaDuration(seconds: bigint): string {
-  if (seconds <= 0n) return "expired";
+function formatDeltaDuration(seconds: bigint, lang: Lang): string {
+  if (seconds <= 0n) return tx(lang, "expired", "süresi doldu");
   const totalSec = Number(seconds);
   if (!Number.isFinite(totalSec)) return `>${seconds.toString()}s`;
   const days = Math.floor(totalSec / 86_400);
   const hours = Math.floor((totalSec % 86_400) / 3_600);
   const mins = Math.floor((totalSec % 3_600) / 60);
-  if (days > 0) return `${days}d ${hours}h left`;
-  if (hours > 0) return `${hours}h ${mins}m left`;
-  return `${Math.max(1, mins)}m left`;
+  if (days > 0) return tx(lang, `${days}d ${hours}h left`, `${days}g ${hours}s kaldı`);
+  if (hours > 0) return tx(lang, `${hours}h ${mins}m left`, `${hours}s ${mins}dk kaldı`);
+  return tx(lang, `${Math.max(1, mins)}m left`, `${Math.max(1, mins)}dk kaldı`);
 }
 
 function makeDeterministicInvoiceHex(seq: number): string {
@@ -116,17 +124,80 @@ function makeDeterministicInvoiceHex(seq: number): string {
   return hex;
 }
 
-function missionStatusLabel(status: number): "UNFUNDED" | "ACTIVE" | "CLOSED" {
-  if (status === 1) return "ACTIVE";
-  if (status === 2) return "CLOSED";
-  return "UNFUNDED";
+function missionStatusLabel(status: number, lang: Lang): string {
+  if (status === 1) return tx(lang, "ACTIVE", "AKTİF");
+  if (status === 2) return tx(lang, "CLOSED", "KAPALI");
+  return tx(lang, "UNFUNDED", "FONLANMADI");
 }
 
-function grantStatusText(status: number): "ACTIVE" | "REVOKED" | "EXPIRED" | "EXHAUSTED" {
-  if (status === 1) return "REVOKED";
-  if (status === 2) return "EXPIRED";
-  if (status === 3) return "EXHAUSTED";
-  return "ACTIVE";
+function grantStatusText(status: number, lang: Lang): string {
+  if (status === 1) return tx(lang, "REVOKED", "İPTAL EDİLDİ");
+  if (status === 2) return tx(lang, "EXPIRED", "SÜRESİ DOLDU");
+  if (status === 3) return tx(lang, "EXHAUSTED", "TÜKENDİ");
+  return tx(lang, "ACTIVE", "AKTİF");
+}
+
+function getUnsupportedReason(code: number, fallback: string, lang: Lang): string {
+  if (lang !== "tr") return fallback;
+  switch (code) {
+    case 1:
+      return "Yerel ön kontrol, açıkça verilen veya yeni modellenen bir MissionState üzerinde çalışır; dağıtılmış bir Soroban örneğinin gerçekten başlatılmış DataKey::Mission depolamasına sahip olduğunu kanıtlamak için Soroban RPC incelemesi gerekir.";
+    case 2:
+      return "__constructor dağıtım sırasında (createContractV2) canlı defter zaman damgasına göre bir kez çalışır; yerel ön kontrol sözleşme dağıtım işlemlerini değil dağıtım sonrası çağrıları modeller.";
+    case 17:
+      return "JavaScript BigInt sınırsız duyarlılık kullanırken zincir üstü Soroban sözleşme muhasebesi sınırlı Rust i128/u32 taşma kontrollü aritmetik uygular; taşma sınırları yalnızca Soroban yürütmesiyle kanıtlanır.";
+    case 20:
+      return "Yerel ön kontrol, harici Stellar Asset Contract (SAC) çalıştırmadan MissionVault durumunu modeller; gerçek token bakiyeleri, trustline bayrakları, ihraççı dondurma/geri alma ve transfer farkları Soroban RPC simülasyonu veya zincir üstü mutabakat gerektirir.";
+    default:
+      return fallback;
+  }
+}
+
+function getLocalizedProbeHint(
+  probeId: SandboxProbeId,
+  ready: boolean,
+  enHint: string,
+  lang: Lang,
+): string {
+  if (lang !== "tr") return enHint;
+  if (!ready) {
+    switch (probeId) {
+      case "valid_payment":
+        return "Ön koşul sağlanmadı: aktif görev, onaylı çift ve harcanabilir tahsis üst limiti gerekir.";
+      case "wrong_vendor":
+        return "Ön koşul sağlanmadı: aktif bir görevde tedarikçi uyuşmazlığı testi için geçerli tahsis gerekir.";
+      case "exceeds_max_per_tx":
+        return "Ön koşul sağlanmadı: işlem başına limit testi için aktif bir tahsis gerekir.";
+      case "exceeds_remaining_cap":
+        return "Ön koşul sağlanmadı: kalan üst limit testi için aktif bir tahsis gerekir.";
+      case "duplicate_invoice":
+        return "Ön koşul sağlanmadı: mükerrer fatura testi için önce en az bir geçerli ödeme yapılmış olmalıdır.";
+      case "revoked_or_unapproved_pair":
+        return "Ön koşul sağlanmadı: çift duraklatma/onaysız çift testi için uygun bir tahsis veya çift gerekir.";
+      case "wrong_actor":
+        return "Ön koşul sağlanmadı: yetkisiz aktör koruması testi mevcut durumda uygulanamıyor.";
+      case "post_close_vs_missing_grant":
+        return "Ön koşul sağlanmadı: kapatma sonrası veya eksik tahsis testi için uygun durum gerekir.";
+    }
+  }
+  switch (probeId) {
+    case "valid_payment":
+      return "Aktif tahsis üzerinden onaylı tedarikçiye sınır içi geçerli ödeme yürütür.";
+    case "wrong_vendor":
+      return "Bağlı olmayan tedarikçi adresiyle ödeme dener → #13 InvalidVendor.";
+    case "exceeds_max_per_tx":
+      return "İşlem başına limiti aşan tutarla ödeme dener → #14 ExceedsMaxPerPayment.";
+    case "exceeds_remaining_cap":
+      return "Kalan tahsis üst limitini aşan ödeme dener → #15 ExceedsGrantRemaining.";
+    case "duplicate_invoice":
+      return "Önceden ödenmiş 32 baytlık fatura kimliğini yeniden gönderir → #16 InvoiceAlreadyPaid.";
+    case "revoked_or_unapproved_pair":
+      return "Onaylı çifti duraklatır veya onaysız çiftle işlem dener → #21 PairNotApproved.";
+    case "wrong_actor":
+      return "Yetkisiz imzalayan ile işlem dener → yerel koruma LOCAL_WRONG_ACTOR.";
+    case "post_close_vs_missing_grant":
+      return "Görev kapatma sonrası ödeme (#4 MissionNotActive) veya eksik tahsis (#9 GrantNotFound) test eder.";
+  }
 }
 
 function formatPct(part: bigint, whole: bigint): string {
@@ -137,15 +208,43 @@ function formatPct(part: bigint, whole: bigint): string {
   return `${wholePct}.${fracPct}%`;
 }
 
-function actorDisplayName(addr: string, actors: MissionSandboxProps["actors"], contractId: string): string {
-  if (addr === actors.owner.address) return `${actors.owner.alias} (Owner)`;
-  if (addr === actors.manager.address) return `${actors.manager.alias} (Manager)`;
-  if (addr === actors.research.address) return `${actors.research.alias} (Research)`;
-  if (addr === actors.vision.address) return `${actors.vision.alias} (Vision)`;
-  if (addr === actors.vendor_research.address) return `${actors.vendor_research.alias} (Vendor Research)`;
-  if (addr === actors.vendor_vision.address) return `${actors.vendor_vision.alias} (Vendor Vision)`;
-  if (addr === contractId) return `Vault Contract (${shortAddr(addr)})`;
-  return shortAddr(addr);
+function actorDisplayName(
+  addr: string,
+  actors: MissionSandboxProps["actors"],
+  contractId: string,
+): LocalizedText {
+  if (addr === actors.owner.address) {
+    return { en: `${actors.owner.alias} (Owner)`, tr: `${actors.owner.alias} (Şirket Sahibi)` };
+  }
+  if (addr === actors.manager.address) {
+    return { en: `${actors.manager.alias} (Manager)`, tr: `${actors.manager.alias} (Yönetici)` };
+  }
+  if (addr === actors.research.address) {
+    return { en: `${actors.research.alias} (Research)`, tr: `${actors.research.alias} (Araştırma Ajanı)` };
+  }
+  if (addr === actors.vision.address) {
+    return { en: `${actors.vision.alias} (Vision)`, tr: `${actors.vision.alias} (Görsel Ajan)` };
+  }
+  if (addr === actors.vendor_research.address) {
+    return {
+      en: `${actors.vendor_research.alias} (Vendor Research)`,
+      tr: `${actors.vendor_research.alias} (Araştırma Tedarikçisi)`,
+    };
+  }
+  if (addr === actors.vendor_vision.address) {
+    return {
+      en: `${actors.vendor_vision.alias} (Vendor Vision)`,
+      tr: `${actors.vendor_vision.alias} (Görsel Tedarikçisi)`,
+    };
+  }
+  if (addr === contractId) {
+    return {
+      en: `Vault Contract (${shortAddr(addr)})`,
+      tr: `Kasa Sözleşmesi (${shortAddr(addr)})`,
+    };
+  }
+  const short = shortAddr(addr);
+  return { en: short, tr: short };
 }
 
 function actorShortAlias(addr: string, actors: MissionSandboxProps["actors"]): string {
@@ -156,11 +255,15 @@ function describeAffectedAmounts(
   decision: OperationDecision,
   attemptedAmountText: string | null,
   assetSymbol: string,
-): { affectedSummary: string; postCloseRefundSummary: string | null } {
+): { affectedSummary: LocalizedText; postCloseRefundSummary: LocalizedText | null } {
   if (!decision.ok) {
-    const attemptSuffix = attemptedAmountText ? ` (attempted ${attemptedAmountText} ${assetSymbol})` : "";
+    const attemptSuffixEn = attemptedAmountText ? ` (attempted ${attemptedAmountText} ${assetSymbol})` : "";
+    const attemptSuffixTr = attemptedAmountText ? ` (denenen ${attemptedAmountText} ${assetSymbol})` : "";
     return {
-      affectedSummary: `0.00 ${assetSymbol} moved — state unchanged${attemptSuffix}`,
+      affectedSummary: {
+        en: `0.00 ${assetSymbol} moved — state unchanged${attemptSuffixEn}`,
+        tr: `0.00 ${assetSymbol} taşındı — durum değişmedi${attemptSuffixTr}`,
+      },
       postCloseRefundSummary: null,
     };
   }
@@ -169,35 +272,54 @@ function describeAffectedAmounts(
 
   if (decision.action === "fund") {
     const delta = next.funded - prev.funded;
+    const dec = formatStroopsToDecimal(delta);
     return {
-      affectedSummary: `+${formatStroopsToDecimal(delta)} ${assetSymbol} funded & unlocked`,
+      affectedSummary: {
+        en: `+${dec} ${assetSymbol} funded & unlocked`,
+        tr: `+${dec} ${assetSymbol} fonlandı ve serbest bırakıldı`,
+      },
       postCloseRefundSummary: null,
     };
   }
   if (decision.action === "grant") {
     const delta = next.activeAllocated - prev.activeAllocated;
+    const dec = formatStroopsToDecimal(delta);
     return {
-      affectedSummary: `${formatStroopsToDecimal(delta)} ${assetSymbol} allocated (unlocked -> active)`,
+      affectedSummary: {
+        en: `${dec} ${assetSymbol} allocated (unlocked -> active)`,
+        tr: `${dec} ${assetSymbol} tahsis edildi (serbest -> aktif)`,
+      },
       postCloseRefundSummary: null,
     };
   }
   if (decision.action === "pay") {
     const delta = next.spent - prev.spent;
+    const dec = formatStroopsToDecimal(delta);
     return {
-      affectedSummary: `${formatStroopsToDecimal(delta)} ${assetSymbol} paid to vendor (active -> spent)`,
+      affectedSummary: {
+        en: `${dec} ${assetSymbol} paid to vendor (active -> spent)`,
+        tr: `${dec} ${assetSymbol} tedarikçiye ödendi (aktif -> harcandı)`,
+      },
       postCloseRefundSummary: null,
     };
   }
   if (decision.action === "revoke") {
     const returned = next.unlocked - prev.unlocked;
+    const dec = formatStroopsToDecimal(returned);
     return {
-      affectedSummary: `${formatStroopsToDecimal(returned)} ${assetSymbol} reclaimed (active -> unlocked)`,
+      affectedSummary: {
+        en: `${dec} ${assetSymbol} reclaimed (active -> unlocked)`,
+        tr: `${dec} ${assetSymbol} geri alındı (aktif -> serbest)`,
+      },
       postCloseRefundSummary: null,
     };
   }
   if (decision.action === "close") {
     const refundedDelta = next.refunded - prev.refunded;
-    const summary = `Refunded ${formatStroopsToDecimal(refundedDelta)} ${assetSymbol} (Unlocked ${formatStroopsToDecimal(prev.unlocked)} + Active ${formatStroopsToDecimal(prev.activeAllocated)})`;
+    const summary: LocalizedText = {
+      en: `Refunded ${formatStroopsToDecimal(refundedDelta)} ${assetSymbol} (Unlocked ${formatStroopsToDecimal(prev.unlocked)} + Active ${formatStroopsToDecimal(prev.activeAllocated)})`,
+      tr: `İade edildi: ${formatStroopsToDecimal(refundedDelta)} ${assetSymbol} (Serbest ${formatStroopsToDecimal(prev.unlocked)} + Aktif ${formatStroopsToDecimal(prev.activeAllocated)})`,
+    };
     return {
       affectedSummary: summary,
       postCloseRefundSummary: summary,
@@ -205,12 +327,18 @@ function describeAffectedAmounts(
   }
   if (decision.action === "approve_pair") {
     return {
-      affectedSummary: "Whitelist pair added (0 funds moved)",
+      affectedSummary: {
+        en: "Whitelist pair added (0 funds moved)",
+        tr: "İzin listesi çifti eklendi (0 fon taşındı)",
+      },
       postCloseRefundSummary: null,
     };
   }
   return {
-    affectedSummary: "Whitelist pair paused/revoked (grant reserve frozen, 0 funds moved)",
+    affectedSummary: {
+      en: "Whitelist pair paused/revoked (grant reserve frozen, 0 funds moved)",
+      tr: "İzin listesi çifti duraklatıldı/iptal edildi (tahsis rezervi donduruldu, 0 fon taşındı)",
+    },
     postCloseRefundSummary: null,
   };
 }
@@ -219,7 +347,7 @@ function decisionToLogEntry(
   id: number,
   step: number,
   decision: OperationDecision,
-  actionLabel: string,
+  actionLabel: MaybeLocalized,
   sourceAccount: string,
   attemptedAmountText: string | null,
   props: MissionSandboxProps,
@@ -231,14 +359,20 @@ function decisionToLogEntry(
   );
 
   let outcome: DecisionOutcomeKind = "ok";
-  let badgeText = "OK";
+  let badgeText: LocalizedText = { en: "OK", tr: "ONAYLANDI" };
   if (!decision.ok) {
     if (decision.errorKind === "contract_rule" && decision.contractError) {
       outcome = "contract_rule";
-      badgeText = `REJECTED — Contract Rule #${decision.contractError.code} (${decision.contractError.name})`;
+      badgeText = {
+        en: `REJECTED — Contract Rule #${decision.contractError.code} (${decision.contractError.name})`,
+        tr: `REDDEDİLDİ — Sözleşme Kuralı #${decision.contractError.code} (${decision.contractError.name})`,
+      };
     } else {
       outcome = "local_planner";
-      badgeText = `BLOCKED — Local Planner Guard (${decision.localErrorCode ?? "LOCAL_ERROR"})`;
+      badgeText = {
+        en: `BLOCKED — Local Planner Guard (${decision.localErrorCode ?? "LOCAL_ERROR"})`,
+        tr: `ENGELLENDİ — Yerel Planlayıcı Koruması (${decision.localErrorCode ?? "LOCAL_ERROR"})`,
+      };
     }
   }
 
@@ -280,13 +414,18 @@ function buildPresetSession(preset: PresetId, props: MissionSandboxProps): Sandb
           id: 1,
           step: 0,
           outcome: "clock",
-          badgeText: "PRESET LOADED",
-          actionLabel: "Clean Unfunded Vault",
-          actorLabel: "Local Sandbox",
+          badgeText: { en: "PRESET LOADED", tr: "SENARYO YÜKLENDİ" },
+          actionLabel: { en: "Clean Unfunded Vault", tr: "Temiz Fonlanmamış Kasa" },
+          actorLabel: { en: "Local Sandbox", tr: "Yerel Deneme Alanı" },
           sourceAccountLabel: shortAddr(props.contractId),
-          message:
-            "Initialized empty MissionVault state (status = 0 UNFUNDED, 0 pairs, 0 grants). Approve pairs and fund in Tier 1.",
-          affectedSummary: `0.00 ${props.assetSymbol} funded`,
+          message: {
+            en: "Initialized empty MissionVault state (status = 0 UNFUNDED, 0 pairs, 0 grants). Approve pairs and fund in Tier 1.",
+            tr: "Boş MissionVault durumu başlatıldı (durum = 0 FONLANMADI, 0 çift, 0 tahsis). 1. Kademede çiftleri onaylayın ve fonlayın.",
+          },
+          affectedSummary: {
+            en: `0.00 ${props.assetSymbol} funded`,
+            tr: `0.00 ${props.assetSymbol} fonlandı`,
+          },
           postCloseRefundSummary: null,
           timestampUtc: formatEpochUtc(state.now),
         },
@@ -419,13 +558,18 @@ function buildPresetSession(preset: PresetId, props: MissionSandboxProps): Sandb
           id: 1,
           step: 0,
           outcome: "clock",
-          badgeText: "PRESET LOADED",
-          actionLabel: "Expired Boundary Demo",
-          actorLabel: "Local Sandbox",
+          badgeText: { en: "PRESET LOADED", tr: "SENARYO YÜKLENDİ" },
+          actionLabel: { en: "Expired Boundary Demo", tr: "Süre Dolumu Sınır Demosu" },
+          actorLabel: { en: "Local Sandbox", tr: "Yerel Deneme Alanı" },
           sourceAccountLabel: shortAddr(props.contractId),
-          message:
-            "Clock positioned at research grant expiry (now == grant.expiry). Paying on 'research' triggers #11 GrantExpired while 'vision' remains active and Owner revoke() reclaims unused reserve.",
-          affectedSummary: `1.00 ${props.assetSymbol} funded · 0.70 allocated · 0.30 unlocked`,
+          message: {
+            en: "Clock positioned at research grant expiry (now == grant.expiry). Paying on 'research' triggers #11 GrantExpired while 'vision' remains active and Owner revoke() reclaims unused reserve.",
+            tr: "Saat research tahsisinin bitiş anına ayarlandı (now == grant.expiry). 'research' üzerinden ödeme #11 GrantExpired tetiklerken 'vision' aktif kalır ve Şirket Sahibi revoke() ile kullanılmayan rezervi geri alır.",
+          },
+          affectedSummary: {
+            en: `1.00 ${props.assetSymbol} funded · 0.70 allocated · 0.30 unlocked`,
+            tr: `1.00 ${props.assetSymbol} fonlandı · 0.70 tahsisli · 0.30 serbest`,
+          },
           postCloseRefundSummary: null,
           timestampUtc: formatEpochUtc(state.now),
         },
@@ -446,13 +590,18 @@ function buildPresetSession(preset: PresetId, props: MissionSandboxProps): Sandb
         id: 1,
         step: 0,
         outcome: "clock",
-        badgeText: "PRESET LOADED",
-        actionLabel: "Active Mission (1.00 USDC)",
-        actorLabel: "Local Sandbox",
+        badgeText: { en: "PRESET LOADED", tr: "SENARYO YÜKLENDİ" },
+        actionLabel: { en: "Active Mission (1.00 USDC)", tr: "Aktif Görev (1.00 USDC)" },
+        actorLabel: { en: "Local Sandbox", tr: "Yerel Deneme Alanı" },
         sourceAccountLabel: shortAddr(props.contractId),
-        message:
-          "Loaded Active Mission with 1.00 USDC funded, 2 approved pairs, 0.40 USDC 'research' grant (max 0.20), 0.30 USDC 'vision' grant (max 0.25), and 0.30 USDC unlocked reserve.",
-        affectedSummary: `1.00 ${props.assetSymbol} funded · 0.70 allocated · 0.30 unlocked`,
+        message: {
+          en: "Loaded Active Mission with 1.00 USDC funded, 2 approved pairs, 0.40 USDC 'research' grant (max 0.20), 0.30 USDC 'vision' grant (max 0.25), and 0.30 USDC unlocked reserve.",
+          tr: "1.00 USDC fonlanmış Aktif Görev yüklendi: 2 onaylı çift, 0.40 USDC 'research' tahsisi (işlem başı maks. 0.20), 0.30 USDC 'vision' tahsisi (işlem başı maks. 0.25) ve 0.30 USDC serbest rezerv.",
+        },
+        affectedSummary: {
+          en: `1.00 ${props.assetSymbol} funded · 0.70 allocated · 0.30 unlocked`,
+          tr: `1.00 ${props.assetSymbol} fonlandı · 0.70 tahsisli · 0.30 serbest`,
+        },
         postCloseRefundSummary: null,
         timestampUtc: formatEpochUtc(state.now),
       },
@@ -490,6 +639,7 @@ function WorkerGrantCard({
   onExecutePay,
   onExecuteRevoke,
 }: WorkerGrantCardProps) {
+  const { lang, t } = useUiPreferences();
   const [amount, setAmount] = useState("0.12");
   const [vendorChoice, setVendorChoice] = useState<string>(view.vendor);
   const [customVendor, setCustomVendor] = useState<string>("");
@@ -500,14 +650,14 @@ function WorkerGrantCard({
   const isPausedPair = !view.pairApproved && !view.revoked && missionStatus !== 2;
   const isBlocked = view.computedStatus === 1 || view.computedStatus === 2;
   const spentNum = Number((view.spent * 100n) / (view.cap > 0n ? view.cap : 1n));
-  const statusLabel = grantStatusText(view.computedStatus);
+  const statusLabel = grantStatusText(view.computedStatus, lang);
 
   const cardRoleTitle =
     view.grantId === "research"
-      ? "Worker: Research Agent"
+      ? t("Worker: Research Agent", "Çalışan: Araştırma Ajanı")
       : view.grantId === "vision"
-        ? "Worker: Vision Agent"
-        : `Worker Grant: ${view.grantId}`;
+        ? t("Worker: Vision Agent", "Çalışan: Görsel Ajan")
+        : t(`Worker Grant: ${view.grantId}`, `Çalışan Tahsisi: ${view.grantId}`);
 
   const boundVendorName =
     view.vendor === props.actors.vendor_research.address
@@ -530,14 +680,14 @@ function WorkerGrantCard({
           <div>
             <div className={s.virtualTitle}>{cardRoleTitle}</div>
             <div className={`${s.virtualAddr} ${s.mono}`}>
-              grantId: <strong>{view.grantId}</strong> · agent {shortAddr(view.agent)}
+              grantId: <strong>{view.grantId}</strong> · {t("agent", "ajan")} {shortAddr(view.agent)}
             </div>
           </div>
         </div>
         <div className={s.btnRow}>
           {isPausedPair && (
             <span className={`${s.roleTag} ${s.roleTagAmber}`}>
-              PAUSED (pair_approved === false)
+              {t("PAUSED (Pair Not Approved)", "DURAKLATILDI (Çift Onaysız)")}
             </span>
           )}
           <span
@@ -566,7 +716,7 @@ function WorkerGrantCard({
           }}
         >
           <span style={{ color: "var(--text-dim)" }}>
-            Spent:{" "}
+            {t("Spent:", "Harcanan:")}{" "}
             <strong className={s.mono}>
               {formatStroopsToDecimal(view.spent)} {props.assetSymbol}
             </strong>{" "}
@@ -592,19 +742,23 @@ function WorkerGrantCard({
 
       <div className={s.nodeMetrics}>
         <div>
-          <small>Grant Cap</small>
+          <small>{t("Grant Cap", "Tahsis Üst Limiti")}</small>
           <b className={s.mono}>
             {formatStroopsToDecimal(view.cap)} {props.assetSymbol}
           </b>
         </div>
         <div>
-          <small>Max / Payment</small>
+          <small>{t("Max / Payment", "İşlem Başına Limit")}</small>
           <b className={s.mono}>
             {formatStroopsToDecimal(view.maxPerPayment)} {props.assetSymbol}
           </b>
         </div>
         <div>
-          <small>{isPausedPair ? "Paused-Reserved (Locked)" : "Remaining"}</small>
+          <small>
+            {isPausedPair
+              ? t("Paused-Reserved (Locked)", "Duraklatıldı-Rezerve (Kilitli)")
+              : t("Remaining", "Kalan")}
+          </small>
           <b
             className={`${s.mono} ${
               isPausedPair
@@ -622,7 +776,10 @@ function WorkerGrantCard({
       <div className={s.vendorBox}>
         <div>
           <div style={{ fontSize: "11px", color: isPausedPair ? "var(--amber)" : "var(--muted)" }}>
-            Vendor Binding · {view.pairApproved ? "Owner-Approved Pair" : "Pair Not Approved (#21)"}
+            {t("Vendor Binding", "Tedarikçi Bağlantısı")} ·{" "}
+            {view.pairApproved
+              ? t("Owner-Approved Pair", "Şirket Sahibi Onaylı Çift")
+              : t("Pair Not Approved (#21)", "Çift Onaylı Değil (#21)")}
           </div>
           <div className={s.mono} style={{ fontWeight: 700, fontSize: "12px" }}>
             {boundVendorName} ({shortAddr(view.vendor)})
@@ -630,39 +787,55 @@ function WorkerGrantCard({
         </div>
         <div className={s.btnRow}>
           <span className={`${s.roleTag} ${view.pairApproved ? s.roleTagTeal : s.roleTagAmber}`}>
-            {view.pairApproved ? "Pair Approved" : "Pair Paused"}
+            {view.pairApproved ? t("Pair Approved", "Çift Onaylandı") : t("Pair Paused", "Çift Duraklatıldı")}
           </span>
           <button
             type="button"
             className={s.actionBtnCrimson}
             onClick={() => onExecuteRevoke(view.grantId, props.actors.owner.address)}
           >
-            {view.revoked ? "Test Double-Revoke (#18)" : "Revoke Grant (Owner)"}
+            {view.revoked
+              ? t("Test Double-Revoke (#18)", "Çift İptal Testi (#18)")
+              : t("Revoke Grant (Owner)", "Tahsisi İptal Et (Şirket Sahibi)")}
           </button>
         </div>
       </div>
 
       {isPausedPair && (
         <div className={s.pausedBanner} role="note">
-          <strong>Pair Paused (Reversible):</strong> Owner revoked{" "}
-          <span className={s.mono}>({shortAddr(view.agent)}, {shortAddr(view.vendor)})</span>.
-          Remaining <span className={s.mono}>{formatStroopsToDecimal(view.remaining)} {props.assetSymbol}</span>{" "}
-          stays reserved until Owner re-approves the pair (<span className={s.mono}>#21 PairNotApproved</span>).
+          {lang === "tr" ? (
+            <>
+              <strong>Çift Duraklatıldı (Geri Alınabilir):</strong> Sahip{" "}
+              <span className={s.mono}>({shortAddr(view.agent)}, {shortAddr(view.vendor)})</span>{" "}
+              çiftini iptal etti. Kalan{" "}
+              <span className={s.mono}>
+                {formatStroopsToDecimal(view.remaining)} {props.assetSymbol}
+              </span>{" "}
+              Sahip çifti yeniden onaylayana kadar rezerve kalır (<span className={s.mono}>#21 PairNotApproved</span>).
+            </>
+          ) : (
+            <>
+              <strong>Pair Paused (Reversible):</strong> Owner revoked{" "}
+              <span className={s.mono}>({shortAddr(view.agent)}, {shortAddr(view.vendor)})</span>.
+              Remaining <span className={s.mono}>{formatStroopsToDecimal(view.remaining)} {props.assetSymbol}</span>{" "}
+              stays reserved until Owner re-approves the pair (<span className={s.mono}>#21 PairNotApproved</span>).
+            </>
+          )}
         </div>
       )}
 
       <div className={s.subPanel}>
         <div className={s.subPanelTitle}>
-          <span>Execute Worker Payment (pay)</span>
+          <span>{t("Execute Worker Payment (pay)", "Çalışan Ödemesi Yürüt (pay)")}</span>
           <span className={s.mono} style={{ fontSize: "10.5px", color: "var(--muted)" }}>
-            exp: {formatEpochUtc(view.expiry)}
+            {t("exp:", "bitiş:")} {formatEpochUtc(view.expiry)}
           </span>
         </div>
 
         <div className={s.formGrid}>
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`pay-amt-${view.grantId}`}>
-              Amount ({props.assetSymbol})
+              {t(`Amount (${props.assetSymbol})`, `Tutar (${props.assetSymbol})`)}
             </label>
             <input
               id={`pay-amt-${view.grantId}`}
@@ -676,7 +849,7 @@ function WorkerGrantCard({
 
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`pay-signer-${view.grantId}`}>
-              Signing Account (sourceAccount)
+              {t("Signing Account (sourceAccount)", "İmzalayan Hesap (sourceAccount)")}
             </label>
             <select
               id={`pay-signer-${view.grantId}`}
@@ -684,16 +857,30 @@ function WorkerGrantCard({
               value={signer}
               onChange={(e) => setSigner(e.target.value)}
             >
-              <option value={view.agent}>Grant Agent ({actorShortAlias(view.agent, props.actors)})</option>
-              <option value={props.actors.owner.address}>Wrong Actor: Owner (LOCAL_WRONG_ACTOR)</option>
-              <option value={props.actors.manager.address}>Wrong Actor: Manager (LOCAL_WRONG_ACTOR)</option>
-              <option value={contractId}>Contract C... (LOCAL_INVALID_SOURCE_ACCOUNT)</option>
+              <option value={view.agent}>
+                {t(
+                  `Grant Agent (${actorShortAlias(view.agent, props.actors)})`,
+                  `Tahsis Ajanı (${actorShortAlias(view.agent, props.actors)})`,
+                )}
+              </option>
+              <option value={props.actors.owner.address}>
+                {t("Wrong Actor: Owner (LOCAL_WRONG_ACTOR)", "Yanlış Aktör: Şirket Sahibi (LOCAL_WRONG_ACTOR)")}
+              </option>
+              <option value={props.actors.manager.address}>
+                {t("Wrong Actor: Manager (LOCAL_WRONG_ACTOR)", "Yanlış Aktör: Yönetici (LOCAL_WRONG_ACTOR)")}
+              </option>
+              <option value={contractId}>
+                {t(
+                  "Contract C... (LOCAL_INVALID_SOURCE_ACCOUNT)",
+                  "Sözleşme C... (LOCAL_INVALID_SOURCE_ACCOUNT)",
+                )}
+              </option>
             </select>
           </div>
 
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`pay-vendor-${view.grantId}`}>
-              Vendor Recipient
+              {t("Vendor Recipient", "Alıcı Tedarikçi")}
             </label>
             <select
               id={`pay-vendor-${view.grantId}`}
@@ -709,15 +896,17 @@ function WorkerGrantCard({
               </option>
               {view.vendor !== props.actors.vendor_research.address &&
                 view.vendor !== props.actors.vendor_vision.address && (
-                  <option value={view.vendor}>Bound Vendor ({shortAddr(view.vendor)})</option>
+                  <option value={view.vendor}>
+                    {t(`Bound Vendor (${shortAddr(view.vendor)})`, `Bağlı Tedarikçi (${shortAddr(view.vendor)})`)}
+                  </option>
                 )}
-              <option value="__custom__">Custom StrKey Address…</option>
+              <option value="__custom__">{t("Custom StrKey Address…", "Özel StrKey Adresi…")}</option>
             </select>
           </div>
 
           <div className={s.field}>
             <label className={s.fieldLabel} htmlFor={`pay-inv-${view.grantId}`}>
-              Invoice ID (64 hex, no 0x)
+              {t("Invoice ID (64 hex, no 0x)", "Fatura Kimliği (64 hex, 0x olmadan)")}
             </label>
             <input
               id={`pay-inv-${view.grantId}`}
@@ -731,7 +920,7 @@ function WorkerGrantCard({
           {vendorChoice === "__custom__" && (
             <div className={`${s.field} ${s.fieldFull}`}>
               <label className={s.fieldLabel} htmlFor={`pay-custom-vendor-${view.grantId}`}>
-                Custom Vendor StrKey
+                {t("Custom Vendor StrKey", "Özel Tedarikçi StrKey")}
               </label>
               <input
                 id={`pay-custom-vendor-${view.grantId}`}
@@ -762,14 +951,14 @@ function WorkerGrantCard({
               }
             }}
           >
-            Pay {props.assetSymbol}
+            {t(`Pay ${props.assetSymbol}`, `${props.assetSymbol} Öde`)}
           </button>
           <button
             type="button"
             className={s.actionBtnSecondary}
             onClick={() => setManualInvoiceId(null)}
           >
-            Fresh Invoice Hex
+            {t("Fresh Invoice Hex", "Yeni Fatura Hex")}
           </button>
           {paidInvoices.length > 0 && (
             <button
@@ -777,7 +966,7 @@ function WorkerGrantCard({
               className={s.actionBtnSecondary}
               onClick={() => setManualInvoiceId(paidInvoices[0])}
             >
-              Replay Paid (#16)
+              {t("Replay Paid (#16)", "Ödenmişi Tekrarla (#16)")}
             </button>
           )}
         </div>
@@ -787,6 +976,7 @@ function WorkerGrantCard({
 }
 
 export default function MissionSandbox(props: MissionSandboxProps) {
+  const { lang, t } = useUiPreferences();
   const [session, setSession] = useState<SandboxSession>(() =>
     buildPresetSession("active_1_usdc", props),
   );
@@ -821,7 +1011,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
   // Log & Manifest export controls
   const [logFilter, setLogFilter] = useState<LogFilter>("all");
   const [includeRejectedInManifest, setIncludeRejectedInManifest] = useState<boolean>(false);
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<MaybeLocalized | null>(null);
 
   const state = session.state;
 
@@ -933,7 +1123,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
     return allOk;
   };
 
-  const advanceClock = (label: string, targetNow: bigint) => {
+  const advanceClock = (label: MaybeLocalized, targetNow: bigint) => {
     setSession((prev) => {
       const nextNow = targetNow > prev.state.now ? targetNow : prev.state.now;
       const nextState = createSandboxState({
@@ -956,19 +1146,32 @@ export default function MissionSandbox(props: MissionSandboxProps) {
         paidInvoices: prev.state.paidInvoices,
       });
 
+      const labelEn = typeof label === "string" ? label : label.en;
+      const labelTr = typeof label === "string" ? label : label.tr;
+      const remaining = prev.state.missionExpiry - nextNow;
+
       const clockLog: DecisionLogEntry = {
         id: prev.nextLogId,
         step: prev.nextLogId - 1,
         outcome: "clock",
-        badgeText: "SANDBOX CLOCK",
-        actionLabel: `Clock: ${label}`,
-        actorLabel: "Local Simulation Clock",
+        badgeText: { en: "SANDBOX CLOCK", tr: "DENEME ALANI SAATİ" },
+        actionLabel: { en: `Clock: ${labelEn}`, tr: `Saat: ${labelTr}` },
+        actorLabel: { en: "Local Simulation Clock", tr: "Yerel Simülasyon Saati" },
         sourceAccountLabel: "local_preflight",
-        message: `Advanced simulated timestamp from ${formatEpochUtc(prev.state.now)} (${prev.state.now.toString()}) to ${formatEpochUtc(nextNow)} (${nextNow.toString()}).`,
+        message: {
+          en: `Advanced simulated timestamp from ${formatEpochUtc(prev.state.now)} (${prev.state.now.toString()}) to ${formatEpochUtc(nextNow)} (${nextNow.toString()}).`,
+          tr: `Simüle edilen zaman damgası ${formatEpochUtc(prev.state.now)} (${prev.state.now.toString()}) değerinden ${formatEpochUtc(nextNow)} (${nextNow.toString()}) değerine ilerletildi.`,
+        },
         affectedSummary:
           nextNow >= prev.state.missionExpiry
-            ? "Clock is now at/past missionExpiry (#5 MissionExpired active)"
-            : `Mission expiry ${formatDeltaDuration(prev.state.missionExpiry - nextNow)}`,
+            ? {
+                en: "Clock is now at/past missionExpiry (#5 MissionExpired active)",
+                tr: "Saat artık missionExpiry anında/ötesinde (#5 MissionExpired aktif)",
+              }
+            : {
+                en: `Mission expiry ${formatDeltaDuration(remaining, "en")}`,
+                tr: `Görev bitişi: ${formatDeltaDuration(remaining, "tr")}`,
+              },
         postCloseRefundSummary: null,
         timestampUtc: formatEpochUtc(nextNow),
       };
@@ -994,9 +1197,13 @@ export default function MissionSandbox(props: MissionSandboxProps) {
       const sVal = parseDecimalToStroops(fundAmount.trim());
       return `${sVal.toString()} stroops`;
     } catch {
-      return "Invalid 7-decimal input (will trigger LOCAL_INVALID_AMOUNT)";
+      return tx(
+        lang,
+        "Invalid 7-decimal input (will trigger LOCAL_INVALID_AMOUNT)",
+        "Geçersiz 7 ondalıklı giriş (LOCAL_INVALID_AMOUNT tetikler)",
+      );
     }
-  }, [fundAmount]);
+  }, [fundAmount, lang]);
 
   const probePlans = useMemo(
     () => ({
@@ -1052,12 +1259,15 @@ export default function MissionSandbox(props: MissionSandboxProps) {
         id: prev.nextLogId,
         step: prev.nextLogId - 1,
         outcome: "local_planner",
-        badgeText: "PRECONDITION NOT MET",
+        badgeText: { en: "PRECONDITION NOT MET", tr: "ÖN KOŞUL SAĞLANMADI" },
         actionLabel,
-        actorLabel: "Local Sandbox Probe Planner",
+        actorLabel: { en: "Local Sandbox Probe Planner", tr: "Yerel Deneme Alanı Test Planlayıcısı" },
         sourceAccountLabel: shortAddr(prev.state.contractId),
         message: reason,
-        affectedSummary: `0.00 ${props.assetSymbol} moved — state unchanged (no prep spend executed)`,
+        affectedSummary: {
+          en: `0.00 ${props.assetSymbol} moved — state unchanged (no prep spend executed)`,
+          tr: `0.00 ${props.assetSymbol} taşındı — durum değişmedi (hazırlık harcaması yürütülmedi)`,
+        },
         postCloseRefundSummary: null,
         timestampUtc: formatEpochUtc(prev.state.now),
       };
@@ -1200,20 +1410,36 @@ export default function MissionSandbox(props: MissionSandboxProps) {
 
   const handleCopyManifest = async () => {
     if (!releaseGuard.ok) {
-      setCopyFeedback(releaseGuard.reason ?? "Blocked invalid or secret-contaminated manifest.");
+      setCopyFeedback(
+        releaseGuard.reason ?? {
+          en: "Blocked invalid or secret-contaminated manifest.",
+          tr: "Geçersiz veya gizli veri içeren manifest engellendi.",
+        },
+      );
       return;
     }
     try {
       await navigator.clipboard.writeText(manifestJson);
-      setCopyFeedback("Copied sanitized manifest JSON to clipboard.");
+      setCopyFeedback({
+        en: "Copied sanitized manifest JSON to clipboard.",
+        tr: "Temizlenmiş manifest JSON panoya kopyalandı.",
+      });
     } catch {
-      setCopyFeedback("Clipboard unavailable — use Download manifest.json or copy from preview.");
+      setCopyFeedback({
+        en: "Clipboard unavailable — use Download manifest.json or copy from preview.",
+        tr: "Pano kullanılamıyor — manifest.json İndir düğmesini kullanın veya önizlemeden kopyalayın.",
+      });
     }
   };
 
   const handleDownloadManifest = () => {
     if (!releaseGuard.ok) {
-      setCopyFeedback(releaseGuard.reason ?? "Blocked invalid or secret-contaminated manifest.");
+      setCopyFeedback(
+        releaseGuard.reason ?? {
+          en: "Blocked invalid or secret-contaminated manifest.",
+          tr: "Geçersiz veya gizli veri içeren manifest engellendi.",
+        },
+      );
       return;
     }
     const blob = new Blob([manifestJson], { type: "application/json" });
@@ -1225,7 +1451,10 @@ export default function MissionSandbox(props: MissionSandboxProps) {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    setCopyFeedback("Downloaded float402-sandbox-manifest.json.");
+    setCopyFeedback({
+      en: "Downloaded float402-sandbox-manifest.json.",
+      tr: "float402-sandbox-manifest.json indirildi.",
+    });
   };
 
   const resolvedPairAgent =
@@ -1238,18 +1467,21 @@ export default function MissionSandbox(props: MissionSandboxProps) {
     newGrantVendorChoice === "__custom__" ? customGrantVendor.trim() : newGrantVendorChoice;
 
   const refundablePreview = state.unlocked + state.activeAllocated;
-  const missionLabel = missionStatusLabel(state.status);
+  const missionLabel = missionStatusLabel(state.status, lang);
   const currentInvoiceSuggestion = makeDeterministicInvoiceHex(session.invoiceSeq);
 
   return (
     <>
-      <AppTopbar
+      <MissionShell
         active="sandbox"
         rightSlot={
           <>
             <span className={s.simPill}>
               <span className={s.netDotAmber} />
-              STELLAR TESTNET · LOCAL PREFLIGHT · 0 TXS
+              {t(
+                "STELLAR TESTNET · LOCAL PREFLIGHT · 0 TXS",
+                "STELLAR TESTNET · YEREL ÖN KONTROL · 0 İŞLEM",
+              )}
             </span>
             <a
               className={`${s.contractChip} ${s.mono}`}
@@ -1257,7 +1489,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               target="_blank"
               rel="noreferrer"
             >
-              Vault v2 {shortAddr(props.contractId)} ↗
+              {t("Vault v2", "Kasa v2")} {shortAddr(props.contractId)} ↗
             </a>
             <a
               className={`${s.netPill} ${s.mono}`}
@@ -1265,64 +1497,106 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               target="_blank"
               rel="noreferrer"
             >
-              {props.assetSymbol} SAC · 7 dec
+              {props.assetSymbol} SAC · {t("7 dec", "7 ondalık")}
             </a>
           </>
         }
       />
 
       <main className={s.shell}>
-      {/* Permanent Non-Dismissible Simulation Banner */}
-      <section className={s.simBanner} aria-label="Local policy sandbox disclaimer">
+      {/* Concise Non-Dismissible Simulation Notice with Collapsible Technical Scope */}
+      <section
+        className={s.simBanner}
+        aria-label={t("Local policy sandbox disclaimer", "Yerel kural deneme alanı uyarısı")}
+      >
         <div className={s.simBannerHead}>
           <h2 className={s.simBannerTitle}>
-            LOCAL POLICY SANDBOX — SIMULATED (NOT ON-CHAIN · ZERO FUNDS MOVED)
+            {t(
+              "LOCAL POLICY SANDBOX — SIMULATED (NOT ON-CHAIN · ZERO FUNDS MOVED)",
+              "YEREL KURAL DENEME ALANI — SİMÜLASYON (ZİNCİR ÜSTÜ DEĞİL · 0 FON TAŞINDI)",
+            )}
           </h2>
-          <span className={`${s.simLayerPill} ${s.mono}`}>
-            verificationLayer: &quot;{state.verificationLayer}&quot;
+          <span className={s.simLayerPill}>
+            {t("Local Preflight · 0 On-Chain Txs", "Yerel Ön Kontrol · 0 Zincir İşlemi")}
           </span>
         </div>
-        <p className={s.simBannerBody}>
-          Every action on this page evaluates locally in your browser via{" "}
-          <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span>. No Soroban RPC
-          submissions, no signing keys, and no Testnet or Mainnet token transfers occur here.
-          Contract errors explicitly marked{" "}
-          <span className={s.mono}>UNSUPPORTED_IN_LOCAL_ENGINE</span> are out of local preflight
-          scope and can only be proven by Soroban RPC simulation or on-chain execution:
-        </p>
-        <div className={s.unsupportedGrid}>
-          {UNSUPPORTED_IN_LOCAL_ENGINE.map((entry) => (
-            <div key={entry.code} className={s.unsupportedCard}>
-              <div className={`${s.unsupportedTitle} ${s.mono}`}>
-                #{entry.code} {entry.name}
+        <details style={{ marginTop: "6px" }}>
+          <summary style={{ cursor: "pointer", fontSize: "12px", fontWeight: 700, color: "var(--amber)" }}>
+            {t("Technical Scope & Engine Details", "Teknik Kapsam ve Motor Ayrıntıları")}
+          </summary>
+          {lang === "tr" ? (
+            <p className={s.simBannerBody} style={{ marginTop: "8px" }}>
+              Bu sayfadaki her işlem tarayıcınızda{" "}
+              <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span> üzerinden yerel
+              olarak değerlendirilir. Burada hiçbir Soroban RPC gönderimi, imzalama anahtarı veya
+              Testnet/Mainnet token transferi gerçekleşmez. Aşağıdaki sözleşme hataları yerel ön
+              kontrol kapsamı dışındadır ve yalnızca Soroban RPC simülasyonu veya zincir üstü
+              yürütme ile kanıtlanabilir:
+            </p>
+          ) : (
+            <p className={s.simBannerBody} style={{ marginTop: "8px" }}>
+              Every action on this page evaluates locally in your browser via{" "}
+              <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span>. No Soroban RPC
+              submissions, no signing keys, and no Testnet or Mainnet token transfers occur here.
+              Contract errors explicitly marked{" "}
+              <span className={s.mono}>UNSUPPORTED_IN_LOCAL_ENGINE</span> are out of local preflight
+              scope and can only be proven by Soroban RPC simulation or on-chain execution:
+            </p>
+          )}
+          <div className={s.unsupportedGrid}>
+            {UNSUPPORTED_IN_LOCAL_ENGINE.map((entry) => (
+              <div key={entry.code} className={s.unsupportedCard}>
+                <div className={`${s.unsupportedTitle} ${s.mono}`}>
+                  #{entry.code} {entry.name}
+                </div>
+                <div className={s.unsupportedReason}>
+                  {getUnsupportedReason(entry.code, entry.reason, lang)}
+                </div>
               </div>
-              <div className={s.unsupportedReason}>{entry.reason}</div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        </details>
       </section>
 
       <section className={s.hero}>
         <div>
           <p className={s.eyebrow}>
-            Interactive 3-Tier Policy Builder &amp; Local Preflight Simulator
+            {t(
+              "Interactive 3-Tier Policy Builder & Local Preflight Simulator",
+              "Etkileşimli 3 Kademeli Kural Oluşturucu ve Yerel Simülasyon",
+            )}
           </p>
           <h1 className={s.heroH1}>
-            Design, stress-test, and export scoped AI treasury budgets before signing.
+            {t(
+              "Design, stress-test, and export scoped AI treasury budgets before signing",
+              "İmzalamadan önce sınırlı AI hazine bütçelerini tasarlayın, stres testinden geçirin ve dışa aktarın",
+            )}
           </h1>
-          <p className={s.heroLede}>
-            Experiment with Owner pair allowlists, Manager grant ceilings, Worker invoice guards,
-            reversible pair pauses, permanent revocations, clock expiries, and close refunds — then
-            export a deterministic <span className={s.mono}>manifest.json</span> for offline SDK
-            planning.
-          </p>
+          {lang === "tr" ? (
+            <p className={s.heroLede}>
+              Şirket Sahibi çift izin listelerini, Yönetici tahsis tavanlarını, Çalışan fatura
+              korumalarını, geri alınabilir çift duraklatmalarını, kalıcı iptalleri, süre dolumlarını
+              ve kapanış iadelerini deneyin — ardından çevrimdışı SDK planlaması için deterministik
+              bir <span className={s.mono}>manifest.json</span> dışa aktarın.
+            </p>
+          ) : (
+            <p className={s.heroLede}>
+              Experiment with Owner pair allowlists, Manager grant ceilings, Worker invoice guards,
+              reversible pair pauses, permanent revocations, clock expiries, and close refunds — then
+              export a deterministic <span className={s.mono}>manifest.json</span> for offline SDK
+              planning.
+            </p>
+          )}
         </div>
       </section>
 
       {/* Preset Switcher + Reset + Sandbox Clock */}
-      <section className={s.controlBand} aria-label="Sandbox presets and clock controls">
+      <section
+        className={s.controlBand}
+        aria-label={t("Sandbox presets and clock controls", "Deneme alanı senaryoları ve saat kontrolleri")}
+      >
         <div className={s.controlGroup}>
-          <span className={s.controlLabel}>Mission Presets</span>
+          <span className={s.controlLabel}>{t("Mission Presets", "Görev Senaryoları")}</span>
           <div className={s.btnRow}>
             <button
               type="button"
@@ -1332,7 +1606,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               }`}
               onClick={() => switchPreset("active_1_usdc")}
             >
-              Active Mission (1.00 {props.assetSymbol})
+              {t(`Active Mission (1.00 ${props.assetSymbol})`, `Aktif Görev (1.00 ${props.assetSymbol})`)}
             </button>
             <button
               type="button"
@@ -1342,7 +1616,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               }`}
               onClick={() => switchPreset("clean_unfunded")}
             >
-              Clean Unfunded Vault
+              {t("Clean Unfunded Vault", "Temiz Fonlanmamış Kasa")}
             </button>
             <button
               type="button"
@@ -1352,67 +1626,75 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               }`}
               onClick={() => switchPreset("expired_boundary")}
             >
-              Expired Boundary Demo
+              {t("Expired Boundary Demo", "Süre Dolumu Demosu")}
             </button>
             <button
               type="button"
               className={s.resetBtn}
               onClick={() => switchPreset(session.preset)}
             >
-              Reset
+              {t("Reset", "Sıfırla")}
             </button>
           </div>
         </div>
 
         <div className={s.controlGroup}>
           <span className={s.controlLabel}>
-            Simulated Clock:{" "}
+            {t("Simulated Clock:", "Simülasyon Saati:")}{" "}
             <strong className={s.mono}>{formatEpochUtc(state.now)}</strong> (
             {state.now >= state.missionExpiry
-              ? "PAST MISSION EXPIRY (#5)"
-              : formatDeltaDuration(state.missionExpiry - state.now)}
+              ? t("PAST MISSION EXPIRY (#5)", "GÖREV SÜRESİ DOLDU (#5)")
+              : formatDeltaDuration(state.missionExpiry - state.now, lang)}
             )
           </span>
           <div className={s.btnRow}>
             <button
               type="button"
               className={s.actionBtnSecondary}
-              onClick={() => advanceClock("+15 min", state.now + 900n)}
+              onClick={() => advanceClock({ en: "+15 min", tr: "+15 dk" }, state.now + 900n)}
             >
-              +15 min
+              {t("+15 min", "+15 dk")}
             </button>
             <button
               type="button"
               className={s.actionBtnSecondary}
-              onClick={() => advanceClock("+1 hour", state.now + 3600n)}
+              onClick={() => advanceClock({ en: "+1 hour", tr: "+1 saat" }, state.now + 3600n)}
             >
-              +1 hour
+              {t("+1 hour", "+1 saat")}
             </button>
             <button
               type="button"
               className={s.actionBtnSecondary}
-              onClick={() => advanceClock("+7 days", state.now + 604_800n)}
+              onClick={() => advanceClock({ en: "+7 days", tr: "+7 gün" }, state.now + 604_800n)}
             >
-              +7 days
+              {t("+7 days", "+7 gün")}
             </button>
             <button
               type="button"
               className={s.actionBtnAmber}
               onClick={() =>
-                advanceClock("Jump Past Mission Expiry", state.missionExpiry + 1n)
+                advanceClock(
+                  { en: "Jump Past Mission Expiry", tr: "Görev Bitişini Geç" },
+                  state.missionExpiry + 1n,
+                )
               }
             >
-              Jump Past Mission Expiry
+              {t("Jump Past Mission Expiry", "Görev Bitişini Geç")}
             </button>
           </div>
         </div>
       </section>
 
       {/* Live Accounting & Invariant Bar */}
-      <section className={s.sectionCard} aria-label="Simulated treasury state and invariant">
+      <section
+        className={s.sectionCard}
+        aria-label={t("Simulated treasury state and invariant", "Simüle edilen hazine durumu ve değişmez")}
+      >
         <div className={s.bandHeader}>
           <div className={s.btnRow}>
-            <h2 className={s.bandTitle}>1. Live Sandbox Accounting &amp; Invariant</h2>
+            <h2 className={s.bandTitle}>
+              {t("1. Live Sandbox Accounting & Invariant", "1. Canlı Deneme Alanı Muhasebesi ve Dengesi")}
+            </h2>
             <span
               className={`${s.roleTag} ${
                 state.status === 1
@@ -1426,14 +1708,16 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             </span>
           </div>
           <span className={`${s.bandMeta} ${s.mono}`}>
-            {state.grantCount}/{MAX_GRANTS} lifetime grants · {state.approvedPairs.length}/
-            {MAX_APPROVED_PAIRS} approved pairs · {state.paidInvoices.length} paid invoices
+            {t(
+              `${state.grantCount}/${MAX_GRANTS} lifetime grants · ${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} approved pairs · ${state.paidInvoices.length} paid invoices`,
+              `${state.grantCount}/${MAX_GRANTS} toplam tahsis · ${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} onaylı çift · ${state.paidInvoices.length} ödenmiş fatura`,
+            )}
           </span>
         </div>
 
         <div className={s.kpiGrid}>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Mission Status</div>
+            <div className={s.kpiLabel}>{t("Mission Status", "Görev Durumu")}</div>
             <div
               className={`${s.kpiValue} ${s.mono} ${
                 state.status === 1 ? s.valTeal : state.status === 2 ? s.valAmber : ""
@@ -1442,32 +1726,32 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               {missionLabel}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>
-              exp {formatEpochUtc(state.missionExpiry)}
+              {t("exp", "bitiş")} {formatEpochUtc(state.missionExpiry)}
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Funded</div>
+            <div className={s.kpiLabel}>{t("Funded", "Fonlanan")}</div>
             <div className={`${s.kpiValue} ${s.mono}`}>
               {formatStroopsToDecimal(state.funded)} {props.assetSymbol}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>{state.funded.toString()} stroops</div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Spent</div>
+            <div className={s.kpiLabel}>{t("Spent", "Harcanan")}</div>
             <div className={`${s.kpiValue} ${s.valTeal} ${s.mono}`}>
               {formatStroopsToDecimal(state.spent)} {props.assetSymbol}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>{state.spent.toString()} stroops</div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Unlocked Reserve</div>
+            <div className={s.kpiLabel}>{t("Unlocked Reserve", "Serbest Rezerv")}</div>
             <div className={`${s.kpiValue} ${s.valAmber} ${s.mono}`}>
               {formatStroopsToDecimal(state.unlocked)} {props.assetSymbol}
             </div>
             <div className={`${s.kpiSub} ${s.mono}`}>{state.unlocked.toString()} stroops</div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Active Allocated</div>
+            <div className={s.kpiLabel}>{t("Active Allocated", "Aktif Tahsisli")}</div>
             <div className={`${s.kpiValue} ${s.valAccent} ${s.mono}`}>
               {formatStroopsToDecimal(state.activeAllocated)} {props.assetSymbol}
             </div>
@@ -1476,7 +1760,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             </div>
           </div>
           <div className={s.kpiCard}>
-            <div className={s.kpiLabel}>Refunded on Close</div>
+            <div className={s.kpiLabel}>{t("Refunded on Close", "Kapanışta İade")}</div>
             <div className={`${s.kpiValue} ${s.valAmber} ${s.mono}`}>
               {formatStroopsToDecimal(state.refunded)} {props.assetSymbol}
             </div>
@@ -1487,8 +1771,8 @@ export default function MissionSandbox(props: MissionSandboxProps) {
         <div className={s.invariantBar}>
           <span className={`${s.invariantBadge} ${state.invariantOk ? "" : s.invariantFail}`}>
             {state.invariantOk
-              ? "INVARIANT OK (7-DEC BIGINT)"
-              : "INVARIANT MISMATCH"}
+              ? t("INVARIANT OK (7-DEC BIGINT)", "MUHASEBE DENGESİ TAMAM (7 ONDALIK)")
+              : t("INVARIANT MISMATCH", "MUHASEBE DENGESİ UYUŞMAZLIĞI")}
           </span>
           <span className={`${s.invariantEq} ${s.mono}`}>
             funded ({formatStroopsToDecimal(state.funded)}) == spent (
@@ -1501,11 +1785,19 @@ export default function MissionSandbox(props: MissionSandboxProps) {
       </section>
 
       {/* 1-Click Violation & Policy Probe Deck */}
-      <section className={s.sectionCard} aria-label="1-click policy and violation probes">
+      <section
+        className={s.sectionCard}
+        aria-label={t("1-click policy and violation probes", "Tek tıkla kural ve ihlal testleri")}
+      >
         <div className={s.bandHeader}>
-          <h2 className={s.bandTitle}>2. 1-Click Policy &amp; Boundary Probes</h2>
+          <h2 className={s.bandTitle}>
+            {t("2. 1-Click Policy & Boundary Probes", "2. Tek Tıkla Kural ve Sınır Testleri")}
+          </h2>
           <span className={s.bandMeta}>
-            Contrast valid execution, Soroban contract rules (#4–#21), and Local Planner Guards (LOCAL_*)
+            {t(
+              "Contrast valid execution, Soroban contract rules (#4–#21), and Local Planner Guards (LOCAL_*)",
+              "Geçerli yürütmeyi, Soroban sözleşme kurallarını (#4–#21) ve Yerel Planlayıcı Korumalarını (LOCAL_*) karşılaştırın",
+            )}
           </span>
         </div>
 
@@ -1516,8 +1808,17 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.valid_payment.ready ? s.probeBtnOk : ""}`}
             onClick={() => runPlannedProbe("valid_payment")}
           >
-            <span className={s.probeTitle}>Valid Payment ({props.assetSymbol})</span>
-            <span className={s.probeSub}>{probePlans.valid_payment.summaryHint}</span>
+            <span className={s.probeTitle}>
+              {t(`Valid Payment (${props.assetSymbol})`, `Geçerli Ödeme (${props.assetSymbol})`)}
+            </span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "valid_payment",
+                probePlans.valid_payment.ready,
+                probePlans.valid_payment.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1526,8 +1827,17 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.wrong_vendor.ready ? s.probeBtnContract : ""}`}
             onClick={() => runPlannedProbe("wrong_vendor")}
           >
-            <span className={s.probeTitle}>Wrong Vendor (#13 InvalidVendor)</span>
-            <span className={s.probeSub}>{probePlans.wrong_vendor.summaryHint}</span>
+            <span className={s.probeTitle}>
+              {t("Wrong Vendor (#13 InvalidVendor)", "Yanlış Tedarikçi (#13 InvalidVendor)")}
+            </span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "wrong_vendor",
+                probePlans.wrong_vendor.ready,
+                probePlans.wrong_vendor.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1536,8 +1846,20 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.exceeds_max_per_tx.ready ? s.probeBtnContract : ""}`}
             onClick={() => runPlannedProbe("exceeds_max_per_tx")}
           >
-            <span className={s.probeTitle}>Exceeds Max/Tx (#14 ExceedsMaxPerPayment)</span>
-            <span className={s.probeSub}>{probePlans.exceeds_max_per_tx.summaryHint}</span>
+            <span className={s.probeTitle}>
+              {t(
+                "Exceeds Max/Tx (#14 ExceedsMaxPerPayment)",
+                "İşlem Başına Limiti Aşar (#14 ExceedsMaxPerPayment)",
+              )}
+            </span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "exceeds_max_per_tx",
+                probePlans.exceeds_max_per_tx.ready,
+                probePlans.exceeds_max_per_tx.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1547,9 +1869,19 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             onClick={() => runPlannedProbe("exceeds_remaining_cap")}
           >
             <span className={s.probeTitle}>
-              Exceeds Remaining Cap (#15 ExceedsGrantRemaining)
+              {t(
+                "Exceeds Remaining Cap (#15 ExceedsGrantRemaining)",
+                "Kalan Üst Limiti Aşar (#15 ExceedsGrantRemaining)",
+              )}
             </span>
-            <span className={s.probeSub}>{probePlans.exceeds_remaining_cap.summaryHint}</span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "exceeds_remaining_cap",
+                probePlans.exceeds_remaining_cap.ready,
+                probePlans.exceeds_remaining_cap.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1558,8 +1890,20 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.duplicate_invoice.ready ? s.probeBtnContract : ""}`}
             onClick={() => runPlannedProbe("duplicate_invoice")}
           >
-            <span className={s.probeTitle}>Duplicate Invoice ID (#16 InvoiceAlreadyPaid)</span>
-            <span className={s.probeSub}>{probePlans.duplicate_invoice.summaryHint}</span>
+            <span className={s.probeTitle}>
+              {t(
+                "Duplicate Invoice ID (#16 InvoiceAlreadyPaid)",
+                "Mükerrer Fatura Kimliği (#16 InvoiceAlreadyPaid)",
+              )}
+            </span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "duplicate_invoice",
+                probePlans.duplicate_invoice.ready,
+                probePlans.duplicate_invoice.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1568,9 +1912,19 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.revoked_or_unapproved_pair.ready ? s.probeBtnContract : ""}`}
             onClick={() => runPlannedProbe("revoked_or_unapproved_pair")}
           >
-            <span className={s.probeTitle}>Revoked / Unapproved Pair (#21 PairNotApproved)</span>
+            <span className={s.probeTitle}>
+              {t(
+                "Revoked / Unapproved Pair (#21 PairNotApproved)",
+                "İptal / Onaysız Çift (#21 PairNotApproved)",
+              )}
+            </span>
             <span className={s.probeSub}>
-              {probePlans.revoked_or_unapproved_pair.summaryHint}
+              {getLocalizedProbeHint(
+                "revoked_or_unapproved_pair",
+                probePlans.revoked_or_unapproved_pair.ready,
+                probePlans.revoked_or_unapproved_pair.summaryHint,
+                lang,
+              )}
             </span>
           </button>
 
@@ -1580,8 +1934,17 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             className={`${s.probeBtn} ${probePlans.wrong_actor.ready ? s.probeBtnGuard : ""}`}
             onClick={() => runPlannedProbe("wrong_actor")}
           >
-            <span className={s.probeTitle}>Wrong Actor (LOCAL_WRONG_ACTOR)</span>
-            <span className={s.probeSub}>{probePlans.wrong_actor.summaryHint}</span>
+            <span className={s.probeTitle}>
+              {t("Wrong Actor (LOCAL_WRONG_ACTOR)", "Yanlış Aktör (LOCAL_WRONG_ACTOR)")}
+            </span>
+            <span className={s.probeSub}>
+              {getLocalizedProbeHint(
+                "wrong_actor",
+                probePlans.wrong_actor.ready,
+                probePlans.wrong_actor.summaryHint,
+                lang,
+              )}
+            </span>
           </button>
 
           <button
@@ -1592,22 +1955,35 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           >
             <span className={s.probeTitle}>
               {state.status === 1
-                ? "Close & Probe Post-Close (#4 vs #9)"
-                : "Post-Close Pay / Missing Grant (#4 vs #9)"}
+                ? t("Close & Probe Post-Close (#4 vs #9)", "Kapat ve Kapanış Sonrası Test Et (#4 vs #9)")
+                : t("Post-Close Pay / Missing Grant (#4 vs #9)", "Kapanış Sonrası Ödeme / Eksik Tahsis (#4 vs #9)")}
             </span>
             <span className={s.probeSub}>
-              {probePlans.post_close_vs_missing_grant.summaryHint}
+              {getLocalizedProbeHint(
+                "post_close_vs_missing_grant",
+                probePlans.post_close_vs_missing_grant.ready,
+                probePlans.post_close_vs_missing_grant.summaryHint,
+                lang,
+              )}
             </span>
           </button>
         </div>
       </section>
 
       {/* Visual Interactive 3-Tier Budget Tree */}
-      <section className={s.sectionCard} aria-label="Interactive 3-tier budget tree">
+      <section
+        className={s.sectionCard}
+        aria-label={t("Interactive 3-tier budget tree", "Etkileşimli 3 kademeli bütçe ağacı")}
+      >
         <div className={s.bandHeader}>
-          <h2 className={s.bandTitle}>3. Interactive 3-Tier Budget Tree</h2>
+          <h2 className={s.bandTitle}>
+            {t("3. Interactive 3-Tier Budget Tree", "3. Etkileşimli 3 Kademeli Bütçe Ağacı")}
+          </h2>
           <span className={`${s.bandMeta} ${s.mono}`}>
-            Owner Allowlist → Scoped Manager Delegation → Worker Payment Execution
+            {t(
+              "Owner Allowlist → Scoped Manager Delegation → Worker Payment Execution",
+              "Sahip İzin Listesi → Sınırlı Yönetici Yetkisi → Çalışan Ödeme Yürütmesi",
+            )}
           </span>
         </div>
 
@@ -1616,13 +1992,17 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           <div className={`${s.tierNode} ${s.tierNodeOwner}`}>
             <div className={s.nodeTop}>
               <div>
-                <div className={s.nodeRole}>1. Corporate Treasury (Owner)</div>
+                <div className={s.nodeRole}>
+                  {t("1. Corporate Treasury (Owner)", "1. Kurumsal Hazine (Şirket Sahibi)")}
+                </div>
                 <div className={`${s.nodeAddr} ${s.mono}`}>
                   {shortAddr(state.owner)} · approve_pair(), revoke_pair(), fund(), revoke(), close()
                 </div>
               </div>
               <div className={s.btnRow}>
-                <span className={`${s.roleTag} ${s.roleTagAccent}`}>Full Treasury Custody</span>
+                <span className={`${s.roleTag} ${s.roleTagAccent}`}>
+                  {t("Full Treasury Custody", "Tam Hazine Yetkisi")}
+                </span>
                 <span
                   className={`${s.roleTag} ${
                     state.status === 1
@@ -1639,19 +2019,19 @@ export default function MissionSandbox(props: MissionSandboxProps) {
 
             <div className={s.nodeMetrics}>
               <div>
-                <small>Vault Liability (Unlocked + Active)</small>
+                <small>{t("Vault Liability (Unlocked + Active)", "Kasa Yükümlülüğü (Serbest + Aktif)")}</small>
                 <b className={s.mono}>
                   {formatStroopsToDecimal(refundablePreview)} {props.assetSymbol}
                 </b>
               </div>
               <div>
-                <small>Unallocated Reserve</small>
+                <small>{t("Unallocated Reserve", "Tahsis Edilmemiş Rezerv")}</small>
                 <b className={`${s.mono} ${s.valAmber}`}>
                   {formatStroopsToDecimal(state.unlocked)} {props.assetSymbol}
                 </b>
               </div>
               <div>
-                <small>Refunded on Close</small>
+                <small>{t("Refunded on Close", "Kapanışta İade")}</small>
                 <b className={`${s.mono} ${s.valTeal}`}>
                   {formatStroopsToDecimal(state.refunded)} {props.assetSymbol}
                 </b>
@@ -1662,13 +2042,15 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               {/* Fund & Close */}
               <div className={s.subPanel}>
                 <div className={s.subPanelTitle}>
-                  <span>Fund Vault &amp; Close Mission</span>
-                  <span className={`${s.roleTag} ${s.roleTagAccent}`}>Owner Only</span>
+                  <span>{t("Fund Vault & Close Mission", "Kasayı Fonla ve Görevi Kapat")}</span>
+                  <span className={`${s.roleTag} ${s.roleTagAccent}`}>
+                    {t("Owner Only", "Yalnızca Şirket Sahibi")}
+                  </span>
                 </div>
 
                 <div className={s.field}>
                   <label className={s.fieldLabel} htmlFor="owner-signer-select">
-                    Acting Signer (sourceAccount)
+                    {t("Acting Signer (sourceAccount)", "İşlemi İmzalayan (sourceAccount)")}
                   </label>
                   <select
                     id="owner-signer-select"
@@ -1677,23 +2059,32 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                     onChange={(e) => setOwnerSigner(e.target.value)}
                   >
                     <option value={state.owner}>
-                      Owner ({props.actors.owner.alias}) — Authorized
+                      {t(
+                        `Owner (${props.actors.owner.alias}) — Authorized`,
+                        `Şirket Sahibi (${props.actors.owner.alias}) — Yetkili`,
+                      )}
                     </option>
                     <option value={state.manager}>
-                      Manager ({props.actors.manager.alias}) — LOCAL_WRONG_ACTOR
+                      {t(
+                        `Manager (${props.actors.manager.alias}) — LOCAL_WRONG_ACTOR`,
+                        `Yönetici (${props.actors.manager.alias}) — LOCAL_WRONG_ACTOR`,
+                      )}
                     </option>
                     <option value={props.actors.research.address}>
-                      Research Agent — LOCAL_WRONG_ACTOR
+                      {t("Research Agent — LOCAL_WRONG_ACTOR", "Araştırma Ajanı — LOCAL_WRONG_ACTOR")}
                     </option>
                     <option value={state.contractId}>
-                      Vault Contract C... — LOCAL_INVALID_SOURCE_ACCOUNT
+                      {t(
+                        "Vault Contract C... — LOCAL_INVALID_SOURCE_ACCOUNT",
+                        "Kasa Sözleşmesi C... — LOCAL_INVALID_SOURCE_ACCOUNT",
+                      )}
                     </option>
                   </select>
                 </div>
 
                 <div className={s.field}>
                   <label className={s.fieldLabel} htmlFor="owner-fund-amount">
-                    Fund Amount ({props.assetSymbol}) ·{" "}
+                    {t(`Fund Amount (${props.assetSymbol})`, `Fon Tutarı (${props.assetSymbol})`)} ·{" "}
                     <span className={s.mono}>{fundStroopsPreview}</span>
                   </label>
                   <input
@@ -1724,7 +2115,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Fund {props.assetSymbol}
+                    {t(`Fund ${props.assetSymbol}`, `${props.assetSymbol} Fonla`)}
                   </button>
                   <button
                     type="button"
@@ -1755,8 +2146,10 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Close Mission (Refund {formatStroopsToDecimal(refundablePreview)}{" "}
-                    {props.assetSymbol})
+                    {t(
+                      `Close Mission (Refund ${formatStroopsToDecimal(refundablePreview)} ${props.assetSymbol})`,
+                      `Görevi Kapat (İade ${formatStroopsToDecimal(refundablePreview)} ${props.assetSymbol})`,
+                    )}
                   </button>
                 </div>
               </div>
@@ -1765,16 +2158,23 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               <div className={s.subPanel}>
                 <div className={s.subPanelTitle}>
                   <span>
-                    Owner Allowlist ({state.approvedPairs.length}/{MAX_APPROVED_PAIRS} Pairs)
+                    {t(
+                      `Owner Allowlist (${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} Pairs)`,
+                      `Şirket Sahibi İzin Listesi (${state.approvedPairs.length}/${MAX_APPROVED_PAIRS} Çift)`,
+                    )}
                   </span>
-                  <span className={`${s.roleTag} ${s.roleTagTeal}`}>Reversible Pause</span>
+                  <span className={`${s.roleTag} ${s.roleTagTeal}`}>
+                    {t("Reversible Pause", "Geri Alınabilir Duraklatma")}
+                  </span>
                 </div>
 
                 <div className={s.pairList}>
                   {state.approvedPairs.length === 0 ? (
                     <div style={{ fontSize: "12px", color: "var(--muted)" }}>
-                      No approved (agent, vendor) pairs. Approve a pair below before allocating
-                      grants.
+                      {t(
+                        "No approved (agent, vendor) pairs. Approve a pair below before allocating grants.",
+                        "Onaylı (ajan, tedarikçi) çifti yok. Tahsis oluşturmadan önce aşağıdan bir çift onaylayın.",
+                      )}
                     </div>
                   ) : (
                     state.approvedPairs.map((pair) => (
@@ -1800,7 +2200,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                             ])
                           }
                         >
-                          Revoke Pair
+                          {t("Revoke Pair", "Çifti İptal Et")}
                         </button>
                       </div>
                     ))
@@ -1810,7 +2210,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                 <div className={s.formGrid}>
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="pair-agent-select">
-                      Agent StrKey
+                      {t("Agent StrKey", "Ajan StrKey")}
                     </label>
                     <select
                       id="pair-agent-select"
@@ -1824,13 +2224,13 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       <option value={props.actors.vision.address}>
                         Vision ({shortAddr(props.actors.vision.address)})
                       </option>
-                      <option value="__custom__">Custom StrKey…</option>
+                      <option value="__custom__">{t("Custom StrKey…", "Özel StrKey…")}</option>
                     </select>
                   </div>
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="pair-vendor-select">
-                      Vendor StrKey
+                      {t("Vendor StrKey", "Tedarikçi StrKey")}
                     </label>
                     <select
                       id="pair-vendor-select"
@@ -1839,26 +2239,31 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       onChange={(e) => setPairVendorChoice(e.target.value)}
                     >
                       <option value={props.actors.vendor_research.address}>
-                        Vendor Research ({shortAddr(props.actors.vendor_research.address)})
+                        {t("Vendor Research", "Tedarikçi Research")} (
+                        {shortAddr(props.actors.vendor_research.address)})
                       </option>
                       <option value={props.actors.vendor_vision.address}>
-                        Vendor Vision ({shortAddr(props.actors.vendor_vision.address)})
+                        {t("Vendor Vision", "Tedarikçi Vision")} (
+                        {shortAddr(props.actors.vendor_vision.address)})
                       </option>
-                      <option value="__custom__">Custom StrKey…</option>
+                      <option value="__custom__">{t("Custom StrKey…", "Özel StrKey…")}</option>
                     </select>
                   </div>
 
                   {pairAgentChoice === "__custom__" && (
                     <div className={s.field}>
                       <label className={s.fieldLabel} htmlFor="pair-custom-agent">
-                        Custom Agent Address
+                        {t("Custom Agent Address", "Özel Ajan Adresi")}
                       </label>
                       <input
                         id="pair-custom-agent"
                         className={`${s.input} ${s.mono}`}
                         value={customPairAgent}
                         onChange={(e) => setCustomPairAgent(e.target.value)}
-                        placeholder="G... worker account key (C... cannot sign pay)"
+                        placeholder={t(
+                          "G... worker account key (C... cannot sign pay)",
+                          "G... çalışan hesap anahtarı (C... pay imzalayamaz)",
+                        )}
                       />
                     </div>
                   )}
@@ -1866,7 +2271,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                   {pairVendorChoice === "__custom__" && (
                     <div className={s.field}>
                       <label className={s.fieldLabel} htmlFor="pair-custom-vendor">
-                        Custom Vendor Address
+                        {t("Custom Vendor Address", "Özel Tedarikçi Adresi")}
                       </label>
                       <input
                         id="pair-custom-vendor"
@@ -1897,7 +2302,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Approve Pair
+                    {t("Approve Pair", "Çifti Onayla")}
                   </button>
                   <button
                     type="button"
@@ -1916,7 +2321,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Approve Research Pair
+                    {t("Approve Research Pair", "Research Çiftini Onayla")}
                   </button>
                   <button
                     type="button"
@@ -1935,7 +2340,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Approve Vision Pair
+                    {t("Approve Vision Pair", "Vision Çiftini Onayla")}
                   </button>
                 </div>
               </div>
@@ -1948,31 +2353,37 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           <div className={`${s.tierNode} ${s.tierNodeManager}`}>
             <div className={s.nodeTop}>
               <div>
-                <div className={s.nodeRole}>2. Mission Manager (Scoped Delegator)</div>
+                <div className={s.nodeRole}>
+                  {t("2. Mission Manager (Scoped Delegator)", "2. Görev Yöneticisi (Sınırlı Yetki)")}
+                </div>
                 <div className={`${s.nodeAddr} ${s.mono}`}>
-                  {shortAddr(state.manager)} · grant() only to Owner-approved pairs
+                  {shortAddr(state.manager)} ·{" "}
+                  {t("grant() only to Owner-approved pairs", "yalnızca Sahip onaylı çiftlere grant()")}
                 </div>
               </div>
               <span className={`${s.roleTag} ${s.roleTagCrimson}`}>
-                0 Withdraw · 0 Close · 0 Allowlist Authority
+                {t(
+                  "0 Withdraw · 0 Close · 0 Allowlist Authority",
+                  "0 Çekim · 0 Kapanış · 0 İzin Listesi Yetkisi",
+                )}
               </span>
             </div>
 
             <div className={s.nodeMetrics}>
               <div>
-                <small>Active Allocated</small>
+                <small>{t("Active Allocated", "Aktif Tahsisli")}</small>
                 <b className={`${s.mono} ${s.valAccent}`}>
                   {formatStroopsToDecimal(state.activeAllocated)} {props.assetSymbol}
                 </b>
               </div>
               <div>
-                <small>Cumulative Spent</small>
+                <small>{t("Cumulative Spent", "Kümülatif Harcanan")}</small>
                 <b className={`${s.mono} ${s.valTeal}`}>
                   {formatStroopsToDecimal(state.spent)} {props.assetSymbol}
                 </b>
               </div>
               <div>
-                <small>Lifetime Grants</small>
+                <small>{t("Lifetime Grants", "Toplam Tahsisler")}</small>
                 <b className={s.mono}>
                   {state.grantCount} / {MAX_GRANTS}
                 </b>
@@ -1982,9 +2393,12 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             <div className={s.tierPanels}>
               <div className={`${s.subPanel} ${s.subPanelFull}`}>
                 <div className={s.subPanelTitle}>
-                  <span>Allocate Grant (grant)</span>
+                  <span>{t("Allocate Grant (grant)", "Tahsis Oluştur (grant)")}</span>
                   <span className={`${s.roleTag} ${s.roleTagAmber}`}>
-                    Requires Approved Pair + Unlocked Reserve
+                    {t(
+                      "Requires Approved Pair + Unlocked Reserve",
+                      "Onaylı Çift + Serbest Rezerv Gerekir",
+                    )}
                   </span>
                 </div>
 
@@ -2004,7 +2418,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-signer-select">
-                      Acting Signer (sourceAccount)
+                      {t("Acting Signer (sourceAccount)", "İşlemi İmzalayan (sourceAccount)")}
                     </label>
                     <select
                       id="grant-signer-select"
@@ -2013,23 +2427,32 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       onChange={(e) => setManagerSigner(e.target.value)}
                     >
                       <option value={state.manager}>
-                        Manager ({props.actors.manager.alias}) — Authorized
+                        {t(
+                          `Manager (${props.actors.manager.alias}) — Authorized`,
+                          `Yönetici (${props.actors.manager.alias}) — Yetkili`,
+                        )}
                       </option>
                       <option value={state.owner}>
-                        Owner ({props.actors.owner.alias}) — LOCAL_WRONG_ACTOR
+                        {t(
+                          `Owner (${props.actors.owner.alias}) — LOCAL_WRONG_ACTOR`,
+                          `Şirket Sahibi (${props.actors.owner.alias}) — LOCAL_WRONG_ACTOR`,
+                        )}
                       </option>
                       <option value={props.actors.research.address}>
-                        Research Agent — LOCAL_WRONG_ACTOR
+                        {t("Research Agent — LOCAL_WRONG_ACTOR", "Araştırma Ajanı — LOCAL_WRONG_ACTOR")}
                       </option>
                       <option value={state.contractId}>
-                        Vault Contract C... — LOCAL_INVALID_SOURCE_ACCOUNT
+                        {t(
+                          "Vault Contract C... — LOCAL_INVALID_SOURCE_ACCOUNT",
+                          "Kasa Sözleşmesi C... — LOCAL_INVALID_SOURCE_ACCOUNT",
+                        )}
                       </option>
                     </select>
                   </div>
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-expiry-input">
-                      Expiry (UNIX epoch sec)
+                      {t("Expiry (UNIX epoch sec)", "Bitiş (UNIX epoch sn)")}
                     </label>
                     <input
                       id="grant-expiry-input"
@@ -2041,7 +2464,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-agent-select">
-                      Worker Agent
+                      {t("Worker Agent", "Çalışan Ajan")}
                     </label>
                     <select
                       id="grant-agent-select"
@@ -2055,13 +2478,13 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       <option value={props.actors.vision.address}>
                         Vision ({shortAddr(props.actors.vision.address)})
                       </option>
-                      <option value="__custom__">Custom StrKey…</option>
+                      <option value="__custom__">{t("Custom StrKey…", "Özel StrKey…")}</option>
                     </select>
                   </div>
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-vendor-select">
-                      Vendor Recipient
+                      {t("Vendor Recipient", "Alıcı Tedarikçi")}
                     </label>
                     <select
                       id="grant-vendor-select"
@@ -2070,23 +2493,28 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       onChange={(e) => setNewGrantVendorChoice(e.target.value)}
                     >
                       <option value={props.actors.vendor_research.address}>
-                        Vendor Research ({shortAddr(props.actors.vendor_research.address)})
+                        {t("Vendor Research", "Tedarikçi Research")} (
+                        {shortAddr(props.actors.vendor_research.address)})
                       </option>
                       <option value={props.actors.vendor_vision.address}>
-                        Vendor Vision ({shortAddr(props.actors.vendor_vision.address)})
+                        {t("Vendor Vision", "Tedarikçi Vision")} (
+                        {shortAddr(props.actors.vendor_vision.address)})
                       </option>
-                      <option value="__custom__">Custom StrKey…</option>
+                      <option value="__custom__">{t("Custom StrKey…", "Özel StrKey…")}</option>
                     </select>
                   </div>
 
                   <div className={s.field}>
                     <label className={s.fieldLabel} htmlFor="grant-cap-input">
-                      Cap / Max Per Tx ({props.assetSymbol})
+                      {t(
+                        `Cap / Max Per Tx (${props.assetSymbol})`,
+                        `Üst Limit / İşlem Başına Limit (${props.assetSymbol})`,
+                      )}
                     </label>
                     <div className={s.formGrid}>
                       <input
                         id="grant-cap-input"
-                        aria-label="Grant cap"
+                        aria-label={t("Grant cap", "Tahsis üst limiti")}
                         className={`${s.input} ${s.mono}`}
                         value={newGrantCap}
                         onChange={(e) => setNewGrantCap(e.target.value)}
@@ -2094,7 +2522,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       />
                       <input
                         id="grant-max-input"
-                        aria-label="Max per payment"
+                        aria-label={t("Max per payment", "İşlem başına limit")}
                         className={`${s.input} ${s.mono}`}
                         value={newGrantMaxPerTx}
                         onChange={(e) => setNewGrantMaxPerTx(e.target.value)}
@@ -2106,14 +2534,17 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                   {newGrantAgentChoice === "__custom__" && (
                     <div className={s.field}>
                       <label className={s.fieldLabel} htmlFor="grant-custom-agent">
-                        Custom Agent Address
+                        {t("Custom Agent Address", "Özel Ajan Adresi")}
                       </label>
                       <input
                         id="grant-custom-agent"
                         className={`${s.input} ${s.mono}`}
                         value={customGrantAgent}
                         onChange={(e) => setCustomGrantAgent(e.target.value)}
-                        placeholder="G... worker account key (C... cannot sign pay)"
+                        placeholder={t(
+                          "G... worker account key (C... cannot sign pay)",
+                          "G... çalışan hesap anahtarı (C... pay imzalayamaz)",
+                        )}
                       />
                     </div>
                   )}
@@ -2121,7 +2552,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                   {newGrantVendorChoice === "__custom__" && (
                     <div className={s.field}>
                       <label className={s.fieldLabel} htmlFor="grant-custom-vendor">
-                        Custom Vendor Address
+                        {t("Custom Vendor Address", "Özel Tedarikçi Adresi")}
                       </label>
                       <input
                         id="grant-custom-vendor"
@@ -2157,21 +2588,21 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Allocate Grant
+                    {t("Allocate Grant", "Tahsis Oluştur")}
                   </button>
                   <button
                     type="button"
                     className={s.actionBtnSecondary}
                     onClick={() => setNewGrantExpiryInput((state.now + 3600n).toString())}
                   >
-                    Expiry: Now + 1h
+                    {t("Expiry: Now + 1h", "Bitiş: Şimdi + 1s")}
                   </button>
                   <button
                     type="button"
                     className={s.actionBtnSecondary}
                     onClick={() => setNewGrantExpiryInput(state.missionExpiry.toString())}
                   >
-                    Expiry: Mission End
+                    {t("Expiry: Mission End", "Bitiş: Görev Sonu")}
                   </button>
                   <button
                     type="button"
@@ -2185,7 +2616,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       setNewGrantExpiryInput(state.missionExpiry.toString());
                     }}
                   >
-                    Preset: Research Top-Up
+                    {t("Preset: Research Top-Up", "Şablon: Research Takviye")}
                   </button>
                   <button
                     type="button"
@@ -2204,7 +2635,10 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Test Manager approve_pair() (LOCAL_WRONG_ACTOR)
+                    {t(
+                      "Test Manager approve_pair() (LOCAL_WRONG_ACTOR)",
+                      "Yönetici approve_pair() Testi (LOCAL_WRONG_ACTOR)",
+                    )}
                   </button>
                   <button
                     type="button"
@@ -2228,7 +2662,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                       ])
                     }
                   >
-                    Test #7 InsufficientUnlocked
+                    {t("Test #7 InsufficientUnlocked", "#7 InsufficientUnlocked Testi")}
                   </button>
                 </div>
               </div>
@@ -2241,10 +2675,21 @@ export default function MissionSandbox(props: MissionSandboxProps) {
           {/* TIER 3: WORKER GRANTS */}
           {grantViews.length === 0 ? (
             <div className={s.emptyWorkers}>
-              <strong>No grants allocated yet.</strong> Approve an (agent, vendor) pair and fund
-              USDC in Tier 1, then allocate a grant in Tier 2 — or test{" "}
-              <span className={s.mono}>#9 GrantNotFound</span> /{" "}
-              <span className={s.mono}>#4 MissionNotActive</span> in the Probe Deck above.
+              {lang === "tr" ? (
+                <>
+                  <strong>Henüz oluşturulmuş tahsis yok.</strong> 1. Kademede bir (ajan,
+                  tedarikçi) çifti onaylayıp USDC fonlayın, ardından 2. Kademede tahsis oluşturun
+                  — veya yukarıdaki Test Panosunda <span className={s.mono}>#9 GrantNotFound</span>{" "}
+                  / <span className={s.mono}>#4 MissionNotActive</span> testlerini çalıştırın.
+                </>
+              ) : (
+                <>
+                  <strong>No grants allocated yet.</strong> Approve an (agent, vendor) pair and fund
+                  USDC in Tier 1, then allocate a grant in Tier 2 — or test{" "}
+                  <span className={s.mono}>#9 GrantNotFound</span> /{" "}
+                  <span className={s.mono}>#4 MissionNotActive</span> in the Probe Deck above.
+                </>
+              )}
             </div>
           ) : (
             <div className={s.workerGrid}>
@@ -2293,18 +2738,21 @@ export default function MissionSandbox(props: MissionSandboxProps) {
       </section>
 
       {/* Bottom Split: Honest Decision Log & Manifest Export */}
-      <section className={s.bottomGrid} aria-label="Decision timeline and manifest export">
+      <section
+        className={s.bottomGrid}
+        aria-label={t("Decision timeline and manifest export", "Karar zaman çizelgesi ve manifest dışa aktarımı")}
+      >
         {/* Decision Log */}
         <div className={s.panelCard}>
           <div className={s.panelHead}>
-            <h2>4. Honest Decision Log ({session.logs.length})</h2>
+            <h2>{t(`4. Honest Decision Log (${session.logs.length})`, `4. Şeffaf Karar Günlüğü (${session.logs.length})`)}</h2>
             <div className={s.btnRow}>
               {(
                 [
-                  ["all", "All"],
-                  ["ok", "OK"],
-                  ["contract_rule", "Contract #N"],
-                  ["local_planner", "Local Guard"],
+                  ["all", t("All", "Tümü")],
+                  ["ok", t("OK", "Onaylandı")],
+                  ["contract_rule", t("Contract #N", "Sözleşme Hatası")],
+                  ["local_planner", t("Local Guard", "Yerel Koruma")],
                 ] as const
               ).map(([filterKey, label]) => (
                 <button
@@ -2346,25 +2794,32 @@ export default function MissionSandbox(props: MissionSandboxProps) {
                             : s.roleTagAccent
                     }`}
                   >
-                    {entry.badgeText}
+                    {renderLocalized(lang, entry.badgeText)}
                   </span>
                   <span className={`${s.mono}`} style={{ fontSize: "11px", color: "var(--muted)" }}>
-                    #{entry.step} · {entry.timestampUtc} · local_preflight
+                    #{entry.step} · {entry.timestampUtc} · {t("Local Preflight", "Yerel Ön Kontrol")}
                   </span>
                 </div>
 
                 <div className={s.logMsg}>
-                  <strong>{entry.actionLabel}:</strong> {entry.message}
+                  <strong>{renderLocalized(lang, entry.actionLabel)}:</strong>{" "}
+                  {renderLocalized(lang, entry.message)}
                 </div>
 
                 <div className={`${s.logEffects} ${s.mono}`}>
-                  {entry.affectedSummary}
-                  {entry.postCloseRefundSummary ? ` · Post-Close Summary: ${entry.postCloseRefundSummary}` : ""}
+                  {renderLocalized(lang, entry.affectedSummary)}
+                  {entry.postCloseRefundSummary
+                    ? ` · ${t("Post-Close Summary:", "Kapanış Sonrası Özeti:")} ${renderLocalized(lang, entry.postCloseRefundSummary)}`
+                    : ""}
                 </div>
 
                 <div className={s.logMeta}>
-                  <span>Actor: {entry.actorLabel}</span>
-                  <span className={s.mono}>source: {entry.sourceAccountLabel}</span>
+                  <span>
+                    {t("Actor:", "Aktör:")} {renderLocalized(lang, entry.actorLabel)}
+                  </span>
+                  <span className={s.mono}>
+                    {t("source:", "kaynak:")} {entry.sourceAccountLabel}
+                  </span>
                 </div>
               </div>
             ))}
@@ -2374,7 +2829,9 @@ export default function MissionSandbox(props: MissionSandboxProps) {
         {/* Manifest Export */}
         <div className={s.panelCard}>
           <div className={s.panelHead}>
-            <h2>5. Manifest Export (SDK Planner)</h2>
+            <h2>
+              {t("5. Manifest Export (SDK Planner)", "5. Kural Dosyası Dışa Aktarımı (SDK)")}
+            </h2>
             <span
               className={`${s.roleTag} ${
                 manifestValidation.ok && replayComparison.ok && releaseGuard.ok
@@ -2383,8 +2840,11 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               }`}
             >
               {manifestValidation.ok && replayComparison.ok && releaseGuard.ok
-                ? "Schema & Replay Verified (local_preflight)"
-                : "Export Blocked / Divergence"}
+                ? t(
+                    "Schema & Replay Verified (Local Preflight)",
+                    "Şema ve Tekrar Doğrulandı (Yerel Ön Kontrol)",
+                  )
+                : t("Export Blocked / Divergence", "Dışa Aktarım Engellendi / Sapma")}
             </span>
           </div>
 
@@ -2395,7 +2855,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               disabled={!releaseGuard.ok}
               onClick={() => void handleCopyManifest()}
             >
-              Copy Manifest JSON
+              {t("Copy Manifest JSON", "Manifest JSON Kopyala")}
             </button>
             <button
               type="button"
@@ -2403,13 +2863,13 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               disabled={!releaseGuard.ok}
               onClick={handleDownloadManifest}
             >
-              Download manifest.json
+              {t("Download manifest.json", "manifest.json İndir")}
             </button>
           </div>
 
           {copyFeedback && (
             <div style={{ fontSize: "12px", color: "var(--teal)" }} role="status">
-              {copyFeedback}
+              {renderLocalized(lang, copyFeedback)}
             </div>
           )}
 
@@ -2419,13 +2879,20 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               checked={includeRejectedInManifest}
               onChange={(e) => setIncludeRejectedInManifest(e.target.checked)}
             />
-            <span>Include valid rejected contract/actor probes (malformed & secret inputs stay excluded)</span>
+            <span>
+              {t(
+                "Include valid rejected contract/actor probes (malformed & secret inputs stay excluded)",
+                "Geçerli reddedilen sözleşme/aktör testlerini dahil et (bozuk ve gizli girişler hariç tutulur)",
+              )}
+            </span>
           </label>
 
           {(sanitizedExport.excludedSecretCount > 0 || sanitizedExport.excludedMalformedCount > 0) && (
             <div style={{ fontSize: "12px", color: "var(--crimson)" }} role="status">
-              Sanitized from export: {sanitizedExport.excludedSecretCount} secret-shaped ·{" "}
-              {sanitizedExport.excludedMalformedCount} malformed input(s).
+              {t(
+                `Sanitized from export: ${sanitizedExport.excludedSecretCount} secret-shaped · ${sanitizedExport.excludedMalformedCount} malformed input(s).`,
+                `Dışa aktarımdan temizlendi: ${sanitizedExport.excludedSecretCount} gizli biçimli · ${sanitizedExport.excludedMalformedCount} bozuk giriş.`,
+              )}
             </div>
           )}
 
@@ -2433,7 +2900,7 @@ export default function MissionSandbox(props: MissionSandboxProps) {
             node sdk/cli.mjs --manifest float402-sandbox-manifest.json --offline --json
           </div>
           <div style={{ fontSize: "12px", color: "var(--ink-2)" }}>
-            Or via npm:{" "}
+            {t("Or via npm:", "Veya npm ile:")}{" "}
             <span className={s.mono}>
               npm run --silent sdk:plan -- --manifest float402-sandbox-manifest.json --offline --json
             </span>
@@ -2445,22 +2912,42 @@ export default function MissionSandbox(props: MissionSandboxProps) {
               color: replayComparison.ok ? "var(--teal)" : "var(--amber)",
             }}
           >
-            Offline Replay Self-Check:{" "}
+            {t("Offline Replay Self-Check:", "Çevrimdışı Tekrar Öz-Kontrolü:")}{" "}
             <strong className={s.mono}>
               {replayComparison.ok
-                ? `PASS (${offlineReplayCheck.summary.succeededCount}/${offlineReplayCheck.summary.totalOperations} succeeded, finalStatus: ${state.status}, invariantOk: ${String(state.invariantOk)})`
-                : `FAILED (${replayComparison.mismatches[0] ?? offlineReplayCheck.message})`}
+                ? t(
+                    `PASS (${offlineReplayCheck.summary.succeededCount}/${offlineReplayCheck.summary.totalOperations} succeeded, status: ${missionLabel}, balance OK)`,
+                    `GEÇTİ (${offlineReplayCheck.summary.succeededCount}/${offlineReplayCheck.summary.totalOperations} başarılı, durum: ${missionLabel}, muhasebe dengesi tamam)`,
+                  )
+                : t(
+                    `FAILED (${replayComparison.mismatches[0] ?? offlineReplayCheck.message})`,
+                    `BAŞARISIZ (${replayComparison.mismatches[0] ?? offlineReplayCheck.message})`,
+                  )}
             </strong>
           </div>
 
           <div className={s.honestyBox}>
-            <strong>External Signer Requirement:</strong> Exporting a manifest prepares unsigned
-            operations only. Submitting real Stellar Testnet transactions requires external
-            Owner, Manager, and Worker signing keys (<span className={s.mono}>S...</span> seeds are
-            never accepted here) and explicit human approval.
+            {lang === "tr" ? (
+              <>
+                <strong>Harici İmzalayıcı Gereksinimi:</strong> Manifest dışa aktarımı yalnızca
+                imzasız işlemler hazırlar. Gerçek Stellar Testnet işlemleri göndermek için harici
+                Sahip, Yönetici ve Çalışan imzalama anahtarları (<span className={s.mono}>S...</span>{" "}
+                gizli anahtarları burada asla kabul edilmez) ve açık insan onayı gerekir.
+              </>
+            ) : (
+              <>
+                <strong>External Signer Requirement:</strong> Exporting a manifest prepares unsigned
+                operations only. Submitting real Stellar Testnet transactions requires external
+                Owner, Manager, and Worker signing keys (<span className={s.mono}>S...</span> seeds are
+                never accepted here) and explicit human approval.
+              </>
+            )}
           </div>
 
-          <pre className={`${s.jsonPreview} ${s.mono}`} aria-label="Exported manifest JSON preview">
+          <pre
+            className={`${s.jsonPreview} ${s.mono}`}
+            aria-label={t("Exported manifest JSON preview", "Dışa aktarılan manifest JSON önizlemesi")}
+          >
             {manifestJson}
           </pre>
         </div>
@@ -2478,15 +2965,26 @@ export default function MissionSandbox(props: MissionSandboxProps) {
       </main>
 
       <footer className={s.footer}>
-        <div>
-          <strong>Browser-Safe Local Preflight Only:</strong> Uses{" "}
-          <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span> with integer
-          7-decimal <span className={s.mono}>bigint</span> stroops. Zero{" "}
-          <span className={s.mono}>S...</span> secret keys, zero RPC writes, and zero on-chain
-          transactions.
-        </div>
+        {lang === "tr" ? (
+          <div>
+            <strong>Yalnızca Tarayıcı İçi Yerel Ön Kontrol:</strong> Tam sayı 7 ondalıklı{" "}
+            <span className={s.mono}>bigint</span> stroops ile{" "}
+            <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span> kullanır. Sıfır{" "}
+            <span className={s.mono}>S...</span> gizli anahtarı, sıfır RPC yazımı ve sıfır zincir
+            üstü işlem.
+          </div>
+        ) : (
+          <div>
+            <strong>Browser-Safe Local Preflight Only:</strong> Uses{" "}
+            <span className={s.mono}>web/src/lib/sandbox/policy-engine.mjs</span> with integer
+            7-decimal <span className={s.mono}>bigint</span> stroops. Zero{" "}
+            <span className={s.mono}>S...</span> secret keys, zero RPC writes, and zero on-chain
+            transactions.
+          </div>
+        )}
         <div className={s.mono}>
-          {props.assetSymbol} SAC {shortAddr(props.assetContractId)} · Testnet Passphrase Enforced
+          {props.assetSymbol} SAC {shortAddr(props.assetContractId)} ·{" "}
+          {t("Testnet Passphrase Enforced", "Testnet Ağ Kimliği Zorunlu")}
         </div>
       </footer>
     </>
