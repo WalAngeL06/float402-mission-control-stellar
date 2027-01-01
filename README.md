@@ -71,6 +71,19 @@ Then open <http://localhost:3000>. To check the on-chain proof yourself, run `np
 | `/sandbox`, `/rescue`, `/checkout` | **Simulated** in the browser; no funds move and `/checkout` is not standard x402 |
 | DeFi deposits, mainnet, wallet signing in the web app | **Not built**; Testnet only |
 
+### Road to Mainnet
+
+Float402 runs on **Testnet only** today. We plan to keep building it after the hackathon, and mainnet is the goal. We will not hold real funds until every step below is done:
+
+1. **Independent audit:** an external security audit of `MissionVault`, with every finding fixed and retested.
+2. **Safer keys:** multisig or hardware-backed custody for the Owner, plus a tested key-recovery process.
+3. **USDC freeze and clawback plan:** clear recovery steps if the issuer freezes or claws back funds.
+4. **Wallet signing:** Owners and Managers run missions from the web app with their own wallet; the server still holds no private keys.
+5. **Testnet pilot:** real teams run full missions, with monitoring and alerts for failed payments and contract storage expiry.
+6. **Limited mainnet launch:** official mainnet USDC, low vault limits and a few teams first; limits rise only after stable use.
+
+DeFi deposits come after that, with their own review. The safety checks on `/treasury` stay read-only until then.
+
 ### Priority Feature Architecture (Core → Extensions)
 
 ```mermaid
@@ -260,6 +273,19 @@ Ardından <http://localhost:3000> adresini açın. Zincir kanıtını kendiniz d
 **Ortam değişkenleri:** zorunlu olan yok. `GEMINI_API_KEY` isteğe bağlıdır (yalnız sunucuda) ve `/treasury` sayfasında Gemini yanıtlarını açar; yoksa yerleşik motor yanıtlar.
 
 **Ne gerçek, ne simülasyon:** `MissionVault` sözleşmesi, 11 işlemi ve `/panel` Stellar Testnet üzerinde **gerçektir**; `/reconcile` canlı kontrolü ve `/treasury` havuz sorgusu **gerçek**, salt okunur Testnet sorgularıdır. `/sandbox`, `/rescue` ve `/checkout` tarayıcıda çalışan **simülasyonlardır**. DeFi'ye para yatırma, Mainnet ve web üzerinden cüzdan imzası **yapılmadı**.
+
+### Mainnet yol haritası
+
+Float402 bugün **yalnız Testnet** üzerinde çalışır. Hackathon'dan sonra da geliştirmeye devam etmeyi planlıyoruz; hedefimiz mainnet. Aşağıdaki adımların hepsi bitmeden gerçek para tutmayacağız:
+
+1. **Bağımsız denetim:** `MissionVault` için dış güvenlik denetimi; bulunan her sorun düzeltilip yeniden test edilir.
+2. **Daha güvenli anahtarlar:** Şirket Sahibi için çok imzalı ya da donanım destekli saklama ve denenmiş bir anahtar kurtarma süreci.
+3. **USDC dondurma ve geri alma planı:** ihraççı parayı dondurur ya da geri alırsa izlenecek net adımlar.
+4. **Cüzdanla imza:** Sahip ve Yönetici, görevleri web uygulamasından kendi cüzdanıyla yürütür; sunucuda yine özel anahtar tutulmaz.
+5. **Testnet pilotu:** gerçek ekipler uçtan uca görev çalıştırır; başarısız ödemeler ve sözleşme verisinin süresi izlenir, uyarı verilir.
+6. **Sınırlı mainnet açılışı:** resmî mainnet USDC, düşük kasa limitleri ve az sayıda ekip; limitler yalnız sorunsuz kullanımdan sonra artar.
+
+DeFi'ye para yatırma bundan sonra, kendi denetimiyle gelir. O zamana kadar `/treasury` kontrolleri salt okunur kalır.
 
 ### Önem Sırasına Göre Özellikler (Çekirdekten Ek Modüllere)
 
