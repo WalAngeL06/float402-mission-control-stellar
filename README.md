@@ -44,6 +44,31 @@
 
 ---
 
+### How to run
+
+**No install:** open the live app at **[float402.vercel.app](https://float402.vercel.app)**.
+
+**On your computer** (Node.js 24 with npm; tested on Windows, no wallet or Stellar account needed):
+
+```bash
+git clone https://github.com/WalAngeL06/float402-mission-control-stellar.git
+cd float402-mission-control-stellar
+npm --prefix web ci && npm --prefix web run build && npm --prefix web run start
+```
+
+Then open <http://localhost:3000>. To check the on-chain proof yourself, run `npm ci && npm run verify:testnet`.
+
+**Environment variables:** none are required. `GEMINI_API_KEY` is optional (server side only) and adds Gemini-written answers on `/treasury`; without it the built-in engine answers.
+
+**What is real and what is simulated**
+
+| Part | Status |
+| :--- | :--- |
+| `MissionVault` contract, its 11 transactions and `/panel` | **Real** on Stellar Testnet; the run is finished and the vault is closed |
+| `/reconcile` live check and `/treasury` pool inspection | **Real** read-only Testnet queries; uploaded invoices stay in your browser |
+| `/sandbox`, `/rescue`, `/checkout` | **Simulated** in the browser; no funds move and `/checkout` is not standard x402 |
+| DeFi deposits, mainnet, wallet signing in the web app | **Not built**; Testnet only |
+
 ### Priority Feature Architecture (Core → Extensions)
 
 ```mermaid
@@ -92,6 +117,7 @@ flowchart LR
 | **Verified On-Chain WASM SHA-256** | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes) |
 | **Asset (7-Decimal SAC)** | Official Testnet USDC SAC [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) |
 | **Confirmed Testnet Run** | **`11` confirmed transactions** (ledgers `6494323–6494335`) producing **`5` SAC `transfer` events** (`2.00 USDC` gross volume = `1.00` Owner fund + `0.30` Research/Vision payouts + `0.70` Owner close sweep) |
+| **Key transactions** | Fund 1.00: [`34bbdfb3…`](https://stellar.expert/explorer/testnet/tx/34bbdfb3a2f99a58c959e95b44deb604bb630a51137ceaf6569bfc1fd6d24163) · Payments: [`04794d86…`](https://stellar.expert/explorer/testnet/tx/04794d86d99d4badfbbc5a43b8315309a285ef90b0edba595463de8eff25ae36) [`24280e2f…`](https://stellar.expert/explorer/testnet/tx/24280e2f7a266229078a976932ff86dc08d20aef1da0be963be1ad34fa399fb9) [`31c1ca57…`](https://stellar.expert/explorer/testnet/tx/31c1ca571774a3c3a368dd8068b2b8a81bf47a93e09098b8c428e4fb6d908619) · Close, 0.70 returned: [`6c72d953…`](https://stellar.expert/explorer/testnet/tx/6c72d953e4abee2c4551c1c4c4b184e11f3d6529bc3339f6d7b84c1d4202e16b) |
 | **Verified Invariant** | `funded (10_000_000) == spent (3_000_000) + unlocked (0) + active_allocated (0) + refunded (7_000_000)` · `untracked_surplus == 0` |
 | **Honest Rejection Logs (`5`)** | `3` Soroban contract simulation rejections (`#15` over-cap, `#13` wrong vendor, `#21` unapproved pair) + `2` dated local CLI signer failures (`close()`, `approve_pair()` missing Owner key — contract-level auth proven directly in Rust non-`mock_all_auths` tests). **No fabricated hashes.** |
 
@@ -103,7 +129,7 @@ flowchart LR
 # 1. Independently verify all 11 Testnet txs, 5 SAC transfer events, live WASM SHA-256 & fail-closed mutation tests (19 tests)
 npm ci && npm run verify:testnet && npm run test:verifier
 
-# 2. Run the full web unit suite (173 tests), static safety checks, linter & production build
+# 2. Run the full web unit suite (201 tests), static safety checks, linter & production build
 npm --prefix web ci
 npm --prefix web test && npm --prefix web run check:no-mock && npm --prefix web run lint && npm --prefix web run build
 
@@ -215,6 +241,24 @@ npm run --silent sdk:plan -- --manifest sdk/examples/mission-next-plan.json --of
 
 ---
 
+### Nasıl çalıştırılır
+
+**Kurulumsuz:** canlı uygulamayı açın: **[float402.vercel.app](https://float402.vercel.app/?lang=tr)**.
+
+**Kendi bilgisayarınızda** (Node.js 24 ve npm; cüzdan ya da Stellar hesabı gerekmez):
+
+```bash
+git clone https://github.com/WalAngeL06/float402-mission-control-stellar.git
+cd float402-mission-control-stellar
+npm --prefix web ci && npm --prefix web run build && npm --prefix web run start
+```
+
+Ardından <http://localhost:3000> adresini açın. Zincir kanıtını kendiniz doğrulamak için `npm ci && npm run verify:testnet` çalıştırın.
+
+**Ortam değişkenleri:** zorunlu olan yok. `GEMINI_API_KEY` isteğe bağlıdır (yalnız sunucuda) ve `/treasury` sayfasında Gemini yanıtlarını açar; yoksa yerleşik motor yanıtlar.
+
+**Ne gerçek, ne simülasyon:** `MissionVault` sözleşmesi, 11 işlemi ve `/panel` Stellar Testnet üzerinde **gerçektir**; `/reconcile` canlı kontrolü ve `/treasury` havuz sorgusu **gerçek**, salt okunur Testnet sorgularıdır. `/sandbox`, `/rescue` ve `/checkout` tarayıcıda çalışan **simülasyonlardır**. DeFi'ye para yatırma, Mainnet ve web üzerinden cüzdan imzası **yapılmadı**.
+
 ### Önem Sırasına Göre Özellikler (Çekirdekten Ek Modüllere)
 
 ```mermaid
@@ -267,7 +311,7 @@ flowchart LR
 # 1. Tüm 11 Testnet işlemini, 5 transfer olayını ve WASM özetini fail-closed doğrula
 npm ci && npm run verify:testnet && npm run test:verifier
 
-# 2. Web birim testlerini (173 test), güvenlik taramalarını ve üretimi çalıştır
+# 2. Web birim testlerini (201 test), güvenlik taramalarını ve üretimi çalıştır
 npm --prefix web ci
 npm --prefix web test && npm --prefix web run check:no-mock && npm --prefix web run lint && npm --prefix web run build
 ```
