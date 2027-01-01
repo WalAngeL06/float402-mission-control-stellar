@@ -209,23 +209,26 @@ export function BasicHome({
             </p>
 
             <div className={s.heroCta}>
-              <a className={`${s.btn} ${s.btnInk}`} href="#basic-cash-check">
-                {t("Try 30-Second Cash Check ↓", "30 Saniyelik Nakit Kontrolünü Dene ↓")}
-              </a>
-              <Link className={`${s.btn} ${s.btnLine}`} href="/learn">
-                {t("Read Beginner Guide →", "Başlangıç Rehberini Oku →")}
+              <Link className={`${s.btn} ${s.btnInk}`} href="/panel">
+                {t("Inspect Live On-Chain Proof →", "Canlı Zincir Kanıtını İncele →")}
               </Link>
+              <a className={`${s.btn} ${s.btnLine}`} href="#basic-cash-check">
+                {t("30-Second Cash Check ↓", "30 Saniyelik Nakit Kontrolü ↓")}
+              </a>
             </div>
 
             <div className={s.advSwitchWrap}>
+              <Link className={s.advSwitchBtn} href="/learn">
+                {t("Beginner Guide →", "Başlangıç Rehberi →")}
+              </Link>
               <button
                 type="button"
                 className={s.advSwitchBtn}
                 onClick={() => setMode("advanced")}
               >
                 {t(
-                  "Already experienced? Switch to Advanced →",
-                  "Deneyimli misiniz? İleri Moda Geç →",
+                  "Switch to Advanced (All 8 Screens) →",
+                  "İleri Moda Geç (Tüm 8 Ekran) →",
                 )}
               </button>
             </div>

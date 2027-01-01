@@ -7,7 +7,8 @@
 | Quick Proof & Live Links | Details |
 | :--- | :--- |
 | **Public GitHub Repository** | [`WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) |
-| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) *(Earlier R6 public snapshot; R8.2/R9 remain local-only until Owner approval)* |
+| **Live Read-Only Dashboard (Vercel)** | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) *(Live R22+ production build — all 8 routes verified HTTP 200)* |
+| **90-Second Judge Walkthrough** | [`JUDGE.md`](JUDGE.md) — step-by-step live verification on Vercel & CLI |
 | **Live Contract (Stellar Testnet v2)** | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) |
 | **Verified On-Chain WASM SHA-256** | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes) |
 | **Official Asset** | Official Testnet USDC SAC [`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`](https://stellar.expert/explorer/testnet/contract/CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA) (7 decimals, Testnet-only / **Mainnet NO-GO**) |
@@ -24,7 +25,7 @@
 ## Concept Scope vs. New Stellar Hacks: Full Orbit 2026 Implementation
 
 - **Prior Concept:** Float402's general AI-agent spend-cap and vendor-allowlist product concept.
-- **New Work Built for Stellar Hacks: Full Orbit 2026:** The entire Stellar/Soroban codebase in this repository — the 3-tier `MissionVault` v2 Soroban Rust contract (Owner `(worker, vendor)` pair whitelist, zero-withdraw Manager delegation, isolated Worker `require_auth()` payments, global `BytesN<32>` invoice replay protection, 7-decimal Official Testnet USDC SAC custody, single-use `close()` sweep), `38` Rust unit/auth/rollback/TTL tests, the `@stellar/stellar-sdk` XDR/`resultMetaXdr` verifier (`19` fail-closed tests), the read-only Next.js Mission Control dashboard (`20` tests), and verified Stellar Testnet evidence.
+- **New Work Built for Stellar Hacks: Full Orbit 2026:** The entire Stellar/Soroban codebase in this repository — the 3-tier `MissionVault` v2 Soroban Rust contract (Owner `(worker, vendor)` pair whitelist, zero-withdraw Manager delegation, isolated Worker `require_auth()` payments, global `BytesN<32>` invoice replay protection, 7-decimal Official Testnet USDC SAC custody, single-use `close()` sweep), `38` Rust unit/auth/rollback/TTL tests, the `@stellar/stellar-sdk` XDR/`resultMetaXdr` verifier (`19` fail-closed tests), the read-only Next.js Mission Control dashboard (`170+` web unit tests across 16 suites), and verified Stellar Testnet evidence.
 
 ---
 
@@ -91,7 +92,7 @@ All 8 routes share one unified `<MissionShell>` navigation bar (`web/src/lib/nav
 | `/learn` | **Learn & Guide** | Learn | `Beginner Guide` | Plain-language EN/TR guide clarifying corporate treasury & AI payment safety (not a speculative `trading` exchange), 4-step money-safety diagram, filterable 8-concept glossary, and 6-workspace Advanced roadmap. Read-only, zero keys or transfers |
 | `/panel` | **Mission Control** | Operations | `Live Testnet Read-Only` | Live Soroban RPC read-only verification (`/api/mission/live`) + printable CFO Mission Receipt (`#cfo-receipt`). Zero keys or signing |
 | `/reconcile` | **Payment Review** | Operations | `Live RPC + Local AI` | Historical payment evidence + opt-in live Testnet RPC hash check (`/api/mission/payments`) + browser-local PDF/OCR & optional on-device AI |
-| `/treasury` | **Treasury & DeFi** | Operations | `Local Plan + Live Pool RPC` | Local 30-day 7-decimal `bigint` runway + R15 report import + optional loopback Ollama (`127.0.0.1:11434`) + live read-only Testnet Blend/DeFindex pool inspection & unsigned simulation (`Rejected during simulation`, `txHash: null`) |
+| `/treasury` | **Treasury & DeFi** | Operations | `Local Plan + Live Pool RPC` | Local 30-day 7-decimal `bigint` runway + R15 report import + 3-tier zero-setup AI (Instant Engine, optional server `GEMINI_API_KEY` `/api/treasury/ai-brief`, optional loopback Ollama/LM Studio/Jan/llama.cpp with connection test & setup guide) + live read-only Testnet Blend/DeFindex pool inspection & unsigned simulation (`Rejected during simulation`, `txHash: null`) |
 | `/sandbox` | **Policy Sandbox** | Simulation | `Local Simulation` | Browser-local `policy-engine.mjs` + side-by-side Policy Compare (`#policy-compare`) + unsigned Testnet manifest export |
 | `/checkout` | **Agent Checkout** | Simulation | `Local Simulation (402)` | Loopback-only (`127.0.0.1:4021`) HTTP 402 → SVG demo (`x402Compliant: false`), excluded from `/panel` CFO Receipt; hosted preview stays non-interactive |
 | `/rescue` | **Mission Rescue** | Simulation | `Local Simulation` | Deterministic 9-stage (`0.32 / 0.68`) vendor failover simulation, strictly isolated from the historical `1.00 / 0.30 / 0.70` Testnet proof |
@@ -222,7 +223,7 @@ Design, preflight, inspect live read-only Soroban state, and build **unsigned** 
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`docs/TREASURY.md`](docs/TREASURY.md)
+- [`JUDGE.md`](JUDGE.md) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`docs/TREASURY.md`](docs/TREASURY.md)
 - [`docs/DEMO-SCENARIO.md`](docs/DEMO-SCENARIO.md) · [`docs/TESTNET-EVIDENCE.md`](docs/TESTNET-EVIDENCE.md) · [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md)
 - [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md) · [`docs/SUBMISSION-DRAFT.md`](docs/SUBMISSION-DRAFT.md)
 

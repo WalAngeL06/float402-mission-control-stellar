@@ -1,13 +1,13 @@
 # DoraHacks BUIDL Submission Draft — Float402 Mission Control v2
 
-## Wallet-free walkthrough · local preview
+## 90-Second Judge Walkthrough (Live Production Build)
 
-Run the two terminals in the README quickstart. These links use the local build.
+See [`JUDGE.md`](../JUDGE.md) for the complete 90-second judge guide on the live R22+ production dashboard ([`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) — all 8 routes verified HTTP 200, Basic/Advanced modes, EN/TR bilingual switcher):
 
-1. [Checkout](http://localhost:3000/checkout) — request a chart, authorize once, retry the same invoice and inspect the SVG. The local ledger simulates settlement with zero real transfers. Hosted checkout is a preview only.
-2. [CFO receipt](http://localhost:3000/panel#cfo-receipt) — verify the separate historic Testnet mission, 1.00 USDC funded, 0.30 spent and 0.70 returned. Download JSON or print the receipt.
-3. [Policy comparison](http://localhost:3000/sandbox#policy-compare) — compare the same workflow under two policies. This simulation cannot move funds or alter the receipt.
-4. [Mission Rescue & Risk Radar](http://localhost:3000/rescue) — separate local `9`-stage **vendor/delivery-path failover** simulation (`1.00 = 0.32 + 0.68` across `3` settled / `4` attempted payments; same `f402-research` signer -> backup `f402-vendor-vision`, does not cover offline worker loss; Stage 8 shows `0.68` projected reclaimable while Stage 9 closes `0.68`; offline Phase 1/2 planning templates only — standalone Phase 2 exits `ok: false` until Stage 6 keystone state). Public GitHub/Vercel currently serve the earlier R6 snapshot; R9 is local-only until Owner approval and leaves the live Testnet `0.30/0.70` CFO proof untouched.
+1. **Live On-Chain Proof & CFO Receipt** ([`/panel`](https://float402-mission-control-stellar.vercel.app/panel) · [`/panel#cfo-receipt`](https://float402-mission-control-stellar.vercel.app/panel#cfo-receipt)) — verify live Soroban RPC against `MissionVault v2` (`1.00 USDC` funded = `0.30` spent + `0.70` reclaimed on `close()`, `0.00` gap, printable receipt & secret-guarded JSON export).
+2. **Live Invoice & Payment Review** ([`/reconcile`](https://float402-mission-control-stellar.vercel.app/reconcile)) — toggle live Testnet RPC verification (`3/3` confirmed worker payments) and test browser-local PDF/image/CSV mismatch & duplicate flagging.
+3. **30-Day Liquidity Guard, Zero-Setup AI & Live Testnet DeFi Guardrails** ([`/treasury`](https://float402-mission-control-stellar.vercel.app/treasury)) — 7-decimal `bigint` runway (`1,995.00 USDC` safe cap), 3-tier zero-setup AI (Instant Engine, optional server `GEMINI_API_KEY` `/api/treasury/ai-brief`, optional loopback Ollama/LM Studio/Jan/llama.cpp with connection test & setup guide), and live Testnet Blend v2 (`~94%+` utilization + `ASSET_MISMATCH`) + DeFindex (`6/6` sampled archived vaults rejected during simulation) failing closed.
+4. **Isolated Local Simulators & Beginner Guide** ([`/sandbox`](https://float402-mission-control-stellar.vercel.app/sandbox), [`/rescue`](https://float402-mission-control-stellar.vercel.app/rescue), [`/checkout`](https://float402-mission-control-stellar.vercel.app/checkout), [`/learn`](https://float402-mission-control-stellar.vercel.app/learn)) — strictly separated from the `1.00 / 0.30 / 0.70` Testnet proof (`/checkout` stays non-interactive on hosted preview and runs locally via `npm run demo:agent-checkout` on `127.0.0.1:4021`).
 
 
 *(Ready for Owner review prior to submitting on DoraHacks. Do not submit without explicit repository owner approval. Testnet-only release — explicit **Mainnet NO-GO**.)*
@@ -21,7 +21,8 @@ Run the two terminals in the README quickstart. These links use the local build.
 - **Verified WASM SHA-256:** `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` (`19,235` bytes)
 - **Token Used:** Official Testnet USDC SAC (`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, 7 decimals)
 - **Public Source Repository:** `https://github.com/WalAngeL06/float402-mission-control-stellar`
-- **Live Read-Only Dashboard:** `https://float402-mission-control-stellar.vercel.app`
+- **Live Read-Only Dashboard:** `https://float402-mission-control-stellar.vercel.app` *(Live R22+ production build — all 8 routes verified HTTP 200)*
+- **90-Second Judge Walkthrough:** [`JUDGE.md`](../JUDGE.md)
 
 ### Long Description (Paste into DoraHacks BUIDL)
 
@@ -42,9 +43,10 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 - Research remained isolated and completed another `0.08 USDC` payment (`0.20` total).
 - Owner called `close()`, reclaiming `0.70 USDC` (`0.30` reserve + `0.40` unused grants) back to treasury (`0.00 USDC` left in vault). Across all `11` transactions and `5` actual USDC SAC `transfer` events, total transferred volume equals **`2.00 USDC` (`20,000,000` stroops)** (`1.00` funding + `0.30` payments + `0.70` refund). Because MissionVault v2 `CCDEJY...TOBQ` is permanently **`CLOSED`**, all on-chain balances and history remain immutably auditable read-only via `npm run verify:testnet` and `npm run --silent sdk:plan -- --manifest sdk/examples/mission-v2-inspect.json --json`.
 
-**Separate Local Simulations (R8.2 + R9.1 — Not Publicly Deployed Yet; Public GitHub/Vercel Serve Earlier R6 Snapshot):**
-- **`/rescue` — Mission Rescue & Risk Radar (`1.00 = 0.32 + 0.68`, Local Model Only):** Demonstrates **vendor / delivery-path failover** (re-routing the same `f402-research` worker signer to Owner-approved `f402-vendor-vision` — does not recover worker-key offline loss). Across `3` settled / `4` attempted payments, Payment A (`0.12 USDC`) stays honestly classified `Paid · Delivery Unknown`, Payment B (`0.10`) and Backup C (`0.10`) verify local template SVGs separately from external delivery or on-chain receipts, `revoke_pair()` blocks `0.58` without refunding, `revoke()` unlocks `0.58`, Owner `approve_pair()` authorizes the pair (Manager `grant()` sets the `0.10` cap), and Stage 9 simulated `close()` realizes `0.68 USDC` refund (`1.00 = 0.32 + 0.68`).
-- **`/checkout` & `/sandbox` — Local Loopback 402 SVG Checkout & Policy Compare:** Wallet-free local simulation workflows (`npm run demo:agent-checkout`, `http://localhost:3000/checkout`, `http://localhost:3000/sandbox#policy-compare`) strictly excluded from the `1.00 / 0.30 / 0.70` CFO receipt (`/panel#cfo-receipt`). Video walkthrough is **optional**.
+**Unified 8-Route Corporate Treasury Console (Live on Vercel — Basic/Advanced + EN/TR):**
+- **Operations (Live Testnet Read-Only + Local Planning):** `/panel` (live Soroban RPC proof + printable `#cfo-receipt`), `/reconcile` (opt-in live Testnet RPC check for `3/3` worker payments + browser-local PDF/image/CSV mismatch/duplicate review), and `/treasury` (7-decimal `bigint` 30-day liquidity guard, 3-tier zero-setup AI — Instant Engine, optional server `GEMINI_API_KEY` `/api/treasury/ai-brief`, optional loopback Ollama/LM Studio/Jan/llama.cpp — and live read-only Testnet Blend v2 + DeFindex guardrails failing closed).
+- **Isolated Local Simulators & Beginner Onboarding:** `/` (Basic Mode with live proof CTA + 30-second cash check / Advanced Hub), `/learn` (plain-language EN/TR guide), `/sandbox` (local `policy-engine.mjs` + `#policy-compare` + unsigned Testnet manifest export), `/rescue` (deterministic 9-stage `1.00 = 0.32 + 0.68` vendor/delivery-path failover model, strictly isolated from the `1.00 / 0.30 / 0.70` Testnet proof), and `/checkout` (loopback-only `127.0.0.1:4021` HTTP 402 → SVG demo, `x402Compliant: false`, non-interactive on hosted preview and excluded from `/panel` CFO receipts).
+- **Honest Differentiation (No Overclaims):** Float402 does not claim to be the "first x402 limit" or "first invoice matching tool." Its specific contribution is unifying a 3-role shared corporate Soroban vault (Owner `(worker, vendor)` allowlist + zero-withdraw Manager + isolated Worker invoice-replay lock + atomic `close()` reclaim) with CFO receipt audit, live Soroban RPC invoice reconciliation, and fail-closed Testnet DeFi guardrails in one verifiable end-to-end console. Video walkthrough is **optional**.
 
 *(Scope Note: Built exclusively for Official Testnet USDC SAC; subject to Stellar asset issuer freeze/clawback and `518_400`-ledger target Soroban TTL extensions clamped to network `max_ttl()` — calendar lifetime depends on network TTL settings, ledger cadence, and most recent `extend_ttl` call rather than a fixed ~30-day guarantee — plus `RestoreFootprintOp` / auto-restore on archived entries; **Mainnet NO-GO**.)*
 
@@ -71,8 +73,8 @@ Today, companies giving AI agents paid API access either hand over shared corpor
 | :--- | :--- | :--- |
 | **1. 3-Minute Demo Video (Optional)** | Optional / Ready to record | Record live walkthrough following Section 2 & [`docs/DEMO-SCENARIO.md`](DEMO-SCENARIO.md) (optional for submission) |
 | **2. English Subtitle File** | Ready | [`docs/Float402-MissionControl-EN.srt`](Float402-MissionControl-EN.srt) |
-| **3. Public GitHub Repository** | Live / Verified (Earlier R6 Snapshot) | [`https://github.com/WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) (`main`, earlier R6 snapshot public; local R7–R9.1 pending Owner push approval) |
-| **4. Vercel Read-Only Dashboard** | Live / Verified (Earlier R6 Snapshot) | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) (serves earlier R6 snapshot; local R8.2/R9.1 not yet publicly deployed) |
+| **3. Public GitHub Repository** | Live / Verified | [`https://github.com/WalAngeL06/float402-mission-control-stellar`](https://github.com/WalAngeL06/float402-mission-control-stellar) (`main`, includes `JUDGE.md` and full 8-route R22+ codebase) |
+| **4. Vercel Read-Only Dashboard** | Live / Verified (R22+ · 8/8 HTTP 200) | [`https://float402-mission-control-stellar.vercel.app`](https://float402-mission-control-stellar.vercel.app) (all 8 routes verified HTTP 200; zero server private keys, zero signing) |
 | **5. Independent Verifier Command** | Verified (`19/19` fail-closed tests PASS) | `npm ci && npm run verify:testnet && npm run test:verifier` |
 | **6. Closed Historical Testnet Contract (v2)** | Permanently `CLOSED` · Verified on live Soroban RPC | [`CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ`](https://stellar.expert/explorer/testnet/contract/CCDEJYHJV5E7DXK2HJANNU4W4GFBAFMY4IBG5XAZS7WIY3JFLUH3TOBQ) *(immutable `1.00 / 0.30 / 0.70` history)* |
 | **7. Compiled & Live WASM SHA-256** | Bit-identical (`19,235` bytes) | `d4470ebb32182b5ec6bdd9a40335a2ca906c6ad3fe2788694c625178dec8269f` |
